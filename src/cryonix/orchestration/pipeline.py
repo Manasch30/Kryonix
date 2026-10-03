@@ -7,6 +7,7 @@ from cryonix.budgets.manager import BudgetManager
 from cryonix.domain.models.run import RunContext
 from cryonix.providers.base import LLMProvider, SearchProvider, SourceFetchProvider
 from cryonix.providers.llm.mock import MockLLMProvider
+from cryonix.providers.llm.agentrouter import AgentRouterProvider
 from cryonix.providers.search.mock import MockSearchProvider
 from cryonix.providers.source.mock import MockSourceFetchProvider
 from cryonix.agents.planner import PlannerAgent
@@ -32,9 +33,16 @@ class ResearchOrchestrator:
         self.run_store = run_store or RunStore(self.settings.runs_dir)
 
         # Provider initialization
-        self.llm_provider = llm_provider or MockLLMProvider()
+        self.llm_provider = llm_provider
         self.search_provider = search_provider or MockSearchProvider()
         self.source_fetcher = source_fetcher or MockSourceFetchProvider()
+
+    def _resolve_llm_provider(self, mode: str) -> LLMProvider:
+        if self.llm_provider is not None:
+            return self.llm_provider
+        if mode == "live" or (mode == "hybrid" and self.settings.llm_provider == "agentrouter"):
+            return AgentRouterProvider(settings=self.settings)
+        return MockLLMProvider()
 
     async def execute(
         self,
@@ -47,6 +55,7 @@ class ResearchOrchestrator:
         """Execute the 5-step bounded research loop end-to-end."""
         effective_mode = mode or self.settings.cryonix_mode
         effective_depth = depth or self.settings.cryonix_depth
+        llm = self._resolve_llm_provider(effective_mode)
 
         run_id = f"run_{datetime.now(timezone.utc).strftime('%Y%m%d_%H%M%S')}_{uuid.uuid4().hex[:6]}"
         ctx = RunContext(
@@ -73,14 +82,14 @@ class ResearchOrchestrator:
         planner = PlannerAgent(
             name="PlannerAgent",
             role_description="Decompose question into subquestions",
-            llm=self.llm_provider,
+            llm=llm,
             budget=budget,
             model_name=self.settings.planner_model,
         )
         researcher = ResearchAgent(
             name="ResearchAgent",
             role_description="Retrieve public source candidates",
-            llm=self.llm_provider,
+            llm=llm,
             budget=budget,
             model_name=self.settings.researcher_model,
             search_provider=self.search_provider,
@@ -89,21 +98,21 @@ class ResearchOrchestrator:
         evidence_agent = EvidenceAgent(
             name="EvidenceAgent",
             role_description="Extract compact evidence and claims",
-            llm=self.llm_provider,
+            llm=llm,
             budget=budget,
             model_name=self.settings.researcher_model,
         )
         verifier = VerificationAgent(
             name="VerificationAgent",
             role_description="Verify claims against evidence",
-            llm=self.llm_provider,
+            llm=llm,
             budget=budget,
             model_name=self.settings.verifier_model,
         )
         reporter = ReportAgent(
             name="ReportAgent",
             role_description="Synthesize structured cited report",
-            llm=self.llm_provider,
+            llm=llm,
             budget=budget,
             model_name=self.settings.planner_model,
         )
@@ -133,7 +142,6 @@ class ResearchOrchestrator:
             ctx.status = "extracting"
             if on_step:
                 on_step("evidence_extraction", "started")
-            # Group sources by subquestion and extract
             for subq in plan.subquestions:
                 sub_sources = [s for s in ctx.sources if s.subquestion_id == subq.id]
                 ev_list, cl_list = await evidence_agent.extract(sub_sources or ctx.sources[:2], subq.id)
@@ -141,6 +149,17 @@ class ResearchOrchestrator:
                 ctx.claims.extend(cl_list)
             if on_step:
                 on_step("evidence_extraction", "completed")
+
+            # Deduplicate and normalize claims before verification (Section 66A.5 & 66A.8)
+            unique_claims = []
+            seen_statements = set()
+            for c in ctx.claims:
+                stmt_key = c.statement.strip().lower()
+                if stmt_key and stmt_key not in seen_statements:
+                    seen_statements.add(stmt_key)
+                    c.claim_id = f"claim_{len(unique_claims) + 1:03d}"
+                    unique_claims.append(c)
+            ctx.claims = unique_claims[:4]
 
             # 4. Verification
             ctx.status = "verifying"

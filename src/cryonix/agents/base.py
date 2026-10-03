@@ -26,14 +26,12 @@ class BaseAgent:
         system_prompt: str,
         user_prompt: str,
         *,
-        max_tokens: int = 1500,
+        max_tokens: int = 2500,
         temperature: float = 0.0,
     ) -> str:
         """Call LLM with mandatory pre-budget reservation and usage accounting."""
-        # 1. Budget reservation
         await self.budget.reserve("llm")
 
-        # 2. Invoke provider
         messages = [
             Message(role="system", content=system_prompt),
             Message(role="user", content=user_prompt),
@@ -45,7 +43,6 @@ class BaseAgent:
             temperature=temperature,
         )
 
-        # 3. Account token usage
         if response.usage:
             await self.budget.record_tokens(
                 tokens_in=response.usage.prompt_tokens,
@@ -55,20 +52,58 @@ class BaseAgent:
         return response.content
 
     def parse_json_safely(self, text: str) -> dict[str, Any]:
-        """Extract and parse JSON object from model output robustly."""
-        cleaned = text.strip()
-        if cleaned.startswith("```"):
-            lines = cleaned.splitlines()
-            if lines[0].startswith("```"):
-                lines = lines[1:]
-            if lines and lines[-1].startswith("```"):
-                lines = lines[:-1]
-            cleaned = "\n".join(lines).strip()
+        """Extract and parse JSON object from model output robustly with bracket balancing."""
+        text = text.strip()
+
+        # 1. Markdown code blocks
+        if "```json" in text:
+            for chunk in text.split("```json")[1:]:
+                block = chunk.split("```")[0].strip()
+                try:
+                    return json.loads(block)
+                except Exception:
+                    pass
+        if "```" in text:
+            for chunk in text.split("```")[1::2]:
+                try:
+                    return json.loads(chunk.strip())
+                except Exception:
+                    pass
+
+        # 2. Direct load
         try:
-            return json.loads(cleaned)
+            return json.loads(text)
         except json.JSONDecodeError:
-            start = cleaned.find("{")
-            end = cleaned.rfind("}")
-            if start != -1 and end != -1 and end > start:
-                return json.loads(cleaned[start:end+1])
-            raise ValueError(f"Failed to parse structured JSON from agent '{self.name}' response: {text[:200]}...")
+            pass
+
+        # 3. Balanced brace parsing (ignores reasoning prefix or conversational suffix)
+        start = text.find("{")
+        while start != -1:
+            depth = 0
+            in_string = False
+            escape = False
+            for i in range(start, len(text)):
+                c = text[i]
+                if escape:
+                    escape = False
+                    continue
+                if c == "\\":
+                    escape = True
+                    continue
+                if c == '"':
+                    in_string = not in_string
+                    continue
+                if not in_string:
+                    if c == "{":
+                        depth += 1
+                    elif c == "}":
+                        depth -= 1
+                        if depth == 0:
+                            candidate = text[start:i+1]
+                            try:
+                                return json.loads(candidate)
+                            except json.JSONDecodeError:
+                                break
+            start = text.find("{", start + 1)
+
+        raise ValueError(f"Failed to parse structured JSON from agent '{self.name}' response: {text[:200]}...")

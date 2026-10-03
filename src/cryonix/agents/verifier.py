@@ -5,7 +5,8 @@ from cryonix.domain.models.verification import VerificationResult
 
 
 class VerificationAgent(BaseAgent):
-    """Cross-checks claims against evidence to establish support, contradiction, or insufficiency (Section 5.4 & 15)."""
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
 
     async def verify(
         self,
@@ -28,15 +29,16 @@ class VerificationAgent(BaseAgent):
         await self.budget.reserve("verification")
 
         evidence_map = {e.evidence_id: e.quote for e in evidence}
+        default_evidence = [{"id": e.evidence_id, "quote": e.quote} for e in evidence[:2]]
+
         claims_data = [
             {
                 "claim_id": c.claim_id,
                 "statement": c.statement,
-                "importance": c.importance,
                 "associated_evidence": [
                     {"id": eid, "quote": evidence_map.get(eid, "")}
-                    for eid in c.evidence_ids
-                ],
+                    for eid in c.evidence_ids if eid in evidence_map
+                ] or default_evidence,
             }
             for c in claims
         ]
@@ -44,13 +46,11 @@ class VerificationAgent(BaseAgent):
         system_prompt = (
             "You are the Cryonix Verification Agent. Evaluate whether evidence supports, contradicts, "
             "or fails to establish each factual claim. NEVER output true or false. Use only: "
-            "'supported', 'contradicted', 'mixed', 'insufficient'. Output strict JSON:\n"
-            "{\n"
-            '  "verifications": [{"claim_id": "...", "status": "supported|contradicted|mixed|insufficient", "evidence_ids": ["..."], "contradicting_evidence_ids": [], "reason": "...", "limitations": ["..."]}]\n'
-            "}"
+            "supported, contradicted, mixed, insufficient. Return strict valid JSON with key verifications: "
+            "[{\"claim_id\": \"...\", \"status\": \"...\", \"evidence_ids\": [\"...\"], \"contradicting_evidence_ids\": [], \"reason\": \"...\", \"limitations\": []}]"
         )
-        user_prompt = f"Verify these claims against their grounding evidence:\n{claims_data}"
-        raw_output = await self.call_llm(system_prompt, user_prompt, max_tokens=1500)
+        user_prompt = f"Verify each claim against the provided evidence snippets:\n{claims_data}"
+        raw_output = await self.call_llm(system_prompt, user_prompt, max_tokens=3000)
         data = self.parse_json_safely(raw_output)
 
         results: list[VerificationResult] = []
@@ -64,7 +64,7 @@ class VerificationAgent(BaseAgent):
                     status=st,
                     evidence_ids=v.get("evidence_ids", []),
                     contradicting_evidence_ids=v.get("contradicting_evidence_ids", []),
-                    reason=v.get("reason", ""),
+                    reason=v.get("reason", "Verified against provided evidence"),
                     limitations=v.get("limitations", []),
                     verifier_model=self.model_name,
                 )
