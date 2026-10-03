@@ -1,0 +1,39 @@
+from cryonix.agents.base import BaseAgent
+from cryonix.domain.models.plan import ResearchPlan, SubQuestion
+
+
+class PlannerAgent(BaseAgent):
+    """Converts open-ended user questions into a bounded research plan (Section 5.1)."""
+
+    async def plan(self, question: str, max_subquestions: int = 5) -> ResearchPlan:
+        system_prompt = (
+            "You are the Cryonix Planner Agent. Your responsibility is to decompose an open-ended research "
+            "question into 3 to 5 bounded, non-overlapping subquestions. Focus on empirical facts, architectures, "
+            "benchmarks, trade-offs, and verifiable data. Return strict valid JSON conforming to the schema:\n"
+            "{\n"
+            '  "research_question": "...",\n'
+            '  "subquestions": [{"id": "sq-1", "question": "...", "priority": "high|medium|low", "search_strategy": ["..."]}],\n'
+            '  "source_preferences": ["..."],\n'
+            '  "max_sources": 12\n'
+            "}"
+        )
+        user_prompt = f"Decompose this research question (maximum {max_subquestions} subquestions):\n{question}"
+        raw_output = await self.call_llm(system_prompt, user_prompt, max_tokens=1000)
+        data = self.parse_json_safely(raw_output)
+
+        subquestions = [
+            SubQuestion(
+                id=sq.get("id", f"sq-{i+1}"),
+                question=sq.get("question", ""),
+                priority=sq.get("priority", "high"),
+                search_strategy=sq.get("search_strategy", []),
+            )
+            for i, sq in enumerate(data.get("subquestions", [])[:max_subquestions])
+        ]
+
+        return ResearchPlan(
+            research_question=data.get("research_question", question),
+            subquestions=subquestions,
+            source_preferences=data.get("source_preferences", ["primary sources", "official documentation"]),
+            max_sources=min(data.get("max_sources", 12), 20),
+        )

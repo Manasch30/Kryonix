@@ -1,0 +1,77 @@
+import hashlib
+from typing import Any
+from cryonix.agents.base import BaseAgent
+from cryonix.domain.models.plan import SubQuestion
+from cryonix.domain.models.source import Source
+from cryonix.providers.base import SearchProvider, SourceFetchProvider
+
+
+class ResearchAgent(BaseAgent):
+    """Finds relevant public sources for bounded subquestions (Section 5.2)."""
+
+    def __init__(
+        self,
+        name: str,
+        role_description: str,
+        llm: Any,
+        budget: Any,
+        model_name: str,
+        search_provider: SearchProvider,
+        source_fetcher: SourceFetchProvider,
+    ):
+        super().__init__(name, role_description, llm, budget, model_name)
+        self.search_provider = search_provider
+        self.source_fetcher = source_fetcher
+
+    async def research_subquestion(
+        self,
+        subquestion: SubQuestion,
+        existing_urls: set[str],
+        limit: int = 3,
+    ) -> list[Source]:
+        """Query search engine, deduplicate, fetch content, and normalize sources."""
+        sources: list[Source] = []
+        queries = subquestion.search_strategy or [subquestion.question]
+
+        for query in queries[:2]:
+            if not await self.budget.can_execute("search"):
+                break
+            await self.budget.reserve("search")
+            search_results = await self.search_provider.search(query, limit=limit)
+
+            for res in search_results:
+                if res.url in existing_urls:
+                    continue
+                existing_urls.add(res.url)
+
+                if not await self.budget.can_execute("source_fetch"):
+                    break
+                await self.budget.reserve("source_fetch")
+
+                fetched = await self.source_fetcher.fetch(res.url)
+                src_hash = hashlib.sha256(fetched.canonical_url.encode()).hexdigest()[:8]
+                src_id = f"src_{src_hash}"
+
+                stype = "paper" if "arxiv" in res.url else ("documentation" if "docs" in res.url else "other")
+
+                sources.append(
+                    Source(
+                        source_id=src_id,
+                        url=fetched.url,
+                        canonical_url=fetched.canonical_url,
+                        title=fetched.title or res.title,
+                        source_type=stype,
+                        content_snippet=res.snippet,
+                        full_content=fetched.text,
+                        relevance_score=res.score,
+                        subquestion_id=subquestion.id,
+                        reason=f"Relevant to {subquestion.id}",
+                    )
+                )
+                if len(sources) >= limit:
+                    break
+
+            if len(sources) >= limit:
+                break
+
+        return sources
