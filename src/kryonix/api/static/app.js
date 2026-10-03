@@ -1,16 +1,15 @@
-// Kryonix Frontend Controller
-
 document.addEventListener("DOMContentLoaded", () => {
+  // Elements
   const queryInput = document.getElementById("query-input");
   const btnStartResearch = document.getElementById("btn-start-research");
-  const pastRunsSelect = document.getElementById("past-runs-select");
-  const activeRunIdEl = document.getElementById("active-run-id");
   const depthSelect = document.getElementById("depth-select");
-  const systemStatusPill = document.getElementById("system-status-pill");
-  const systemStatusText = document.getElementById("system-status-text");
-
+  const pastRunsSelect = document.getElementById("past-runs-select");
   const modeMockLabel = document.getElementById("mode-mock-label");
   const modeLiveLabel = document.getElementById("mode-live-label");
+
+  const progressBanner = document.getElementById("live-progress-banner");
+  const bannerStageText = document.getElementById("banner-stage-text");
+  const bannerDetailText = document.getElementById("banner-detail-text");
 
   const agentCards = {
     planner: document.getElementById("agent-card-planner"),
@@ -21,221 +20,175 @@ document.addEventListener("DOMContentLoaded", () => {
   };
 
   const statusBadges = {
-    planner: document.getElementById("status-badge-planner"),
-    researcher: document.getElementById("status-badge-researcher"),
-    evidence: document.getElementById("status-badge-evidence"),
-    verifier: document.getElementById("status-badge-verifier"),
-    reporter: document.getElementById("status-badge-reporter"),
-  };
-
-  const metricBadges = {
-    planner: document.getElementById("agent-metric-planner"),
-    researcher: document.getElementById("agent-metric-researcher"),
-    evidence: document.getElementById("agent-metric-evidence"),
-    verifier: document.getElementById("agent-metric-verifier"),
-    reporter: document.getElementById("agent-metric-reporter"),
+    planner: document.getElementById("status-planner"),
+    researcher: document.getElementById("status-researcher"),
+    evidence: document.getElementById("status-evidence"),
+    verifier: document.getElementById("status-verifier"),
+    reporter: document.getElementById("status-reporter"),
   };
 
   let currentRunData = null;
+  let activePollInterval = null;
 
-  // 1. Initial Health Check
-  fetch("/health")
-    .then(r => r.json())
-    .then(data => {
-      systemStatusText.textContent = `${data.app} ${data.version} (${data.models.planner})`;
-    })
-    .catch(() => {
-      systemStatusText.textContent = "Offline";
-      systemStatusPill.style.color = "#ef4444";
-    });
+  // Load Past Runs List into dropdown
+  async function loadPastRuns(selectRunId = null) {
+    try {
+      const res = await fetch("/api/v1/runs");
+      const data = await res.json();
+      pastRunsSelect.innerHTML = '<option value="">Select past research run...</option>';
 
-  // 2. Load Past Runs
-  function loadPastRuns(selectRunId = null) {
-    fetch("/api/v1/runs")
-      .then(r => r.json())
-      .then(data => {
-        pastRunsSelect.innerHTML = "";
-        const runs = data.runs || [];
-        if (runs.length === 0) {
-          pastRunsSelect.innerHTML = '<option value="">No runs available</option>';
-          return;
-        }
-
-        runs.forEach((r, idx) => {
+      if (data.runs && data.runs.length > 0) {
+        data.runs.forEach(r => {
           const opt = document.createElement("option");
           opt.value = r.run_id;
-          const shortQ = r.question.length > 38 ? r.question.substring(0, 38) + "..." : r.question;
-          opt.textContent = `[${r.mode.toUpperCase()}] ${shortQ} (${r.run_id.slice(-6)})`;
+          const qSnippet = r.question ? (r.question.length > 45 ? r.question.substring(0, 45) + "..." : r.question) : r.run_id;
+          opt.textContent = `[${r.mode.toUpperCase()}] ${qSnippet}`;
           pastRunsSelect.appendChild(opt);
         });
 
-        const targetId = selectRunId || runs[0].run_id;
-        pastRunsSelect.value = targetId;
-        loadRunDetails(targetId);
-      });
-  }
-
-  // 3. Load Run Details
-  function loadRunDetails(runId) {
-    if (!runId) return;
-    activeRunIdEl.textContent = "Loading run: " + runId;
-
-    fetch(`/api/v1/runs/${runId}`)
-      .then(r => r.json())
-      .then(data => {
-        currentRunData = data;
-        renderRunData(data);
-      })
-      .catch(err => {
-        activeRunIdEl.textContent = "Failed to load: " + err.message;
-      });
-  }
-
-  // 4. Render Run Data
-  function renderRunData(data) {
-    const meta = data.metadata || {};
-    activeRunIdEl.textContent = `Run ID: ${data.run_id} [${meta.mode || "mock"}]`;
-
-    if (meta.research_question) {
-      queryInput.value = meta.research_question;
+        if (selectRunId) {
+          pastRunsSelect.value = selectRunId;
+          loadRunDetails(selectRunId);
+        }
+      }
+    } catch (e) {
+      console.error("Failed to load past runs", e);
     }
-
-    Object.keys(agentCards).forEach(key => {
-      agentCards[key].classList.remove("running");
-      agentCards[key].classList.add("completed");
-      statusBadges[key].textContent = "completed";
-    });
-
-    const subqCount = data.plan?.subquestions?.length || 0;
-    metricBadges.planner.textContent = `${subqCount} subquestions decomposed`;
-
-    const sourcesCount = data.sources?.length || 0;
-    metricBadges.researcher.textContent = `${sourcesCount} sources retrieved`;
-
-    const evCount = data.evidence?.length || 0;
-    const clCount = data.claims?.length || 0;
-    metricBadges.evidence.textContent = `${evCount} snippets & ${clCount} claims`;
-
-    const verifCount = data.verifications?.length || 0;
-    const supportedCount = data.verifications?.filter(v => v.status === "supported").length || 0;
-    metricBadges.verifier.textContent = `${supportedCount} supported / ${verifCount} verified`;
-    metricBadges.reporter.textContent = data.report_markdown ? "Report generated ✓" : "Incomplete";
-
-    document.getElementById("count-verifications").textContent = clCount;
-    document.getElementById("count-sources").textContent = sourcesCount;
-
-    renderVerificationMatrix(data.claims || [], data.verifications || [], data.evidence || []);
-    renderReport(data.report_markdown || "");
-    renderSourcesAndEvidence(data.sources || [], data.evidence || []);
-    renderTelemetry(meta.budget_summary || {}, data.execution_log || "");
   }
 
-  function renderVerificationMatrix(claims, verifications, evidence) {
+  // Load Run Details
+  async function loadRunDetails(runId) {
+    if (!runId) return;
+    try {
+      const res = await fetch(`/api/v1/runs/${runId}`);
+      if (!res.ok) throw new Error("Could not fetch run details");
+      const data = await res.json();
+      currentRunData = data;
+
+      // Update UI Views
+      renderVerificationMatrix(data.claims || [], data.verifications || []);
+      renderReportMarkdown(data.report_markdown, data.metadata);
+      renderSourcesAndEvidence(data.sources || [], data.evidence || []);
+      renderTelemetry(data.metadata?.budget_summary || {}, data.execution_log || "");
+
+      // Highlight all stages completed
+      const stages = ["planner", "researcher", "evidence", "verifier", "reporter"];
+      stages.forEach(st => {
+        agentCards[st].className = "pipeline-step-card completed";
+        statusBadges[st].className = "agent-status-badge badge-done";
+        statusBadges[st].textContent = "done";
+      });
+
+    } catch (e) {
+      console.error("Error loading run details:", e);
+    }
+  }
+
+  function renderVerificationMatrix(claims, verifications) {
     const container = document.getElementById("claims-verification-container");
     container.innerHTML = "";
 
-    const vMap = {};
-    verifications.forEach(v => { vMap[v.claim_id] = v; });
+    const verifMap = {};
+    verifications.forEach(v => {
+      verifMap[v.claim_id] = v;
+    });
 
-    const evMap = {};
-    evidence.forEach(e => { evMap[e.evidence_id] = e; });
-
-    let supported = 0, insufficient = 0, mixed = 0, contradicted = 0;
+    let counts = { supported: 0, insufficient: 0, mixed: 0, contradicted: 0 };
 
     claims.forEach(c => {
-      const v = vMap[c.claim_id] || {};
-      const status = (v.status || c.verification_status || "unverified").toLowerCase();
+      const v = verifMap[c.claim_id] || {
+        status: c.verification_status || "insufficient",
+        reason: "No explicit verification verdict returned.",
+        limitations: [],
+      };
 
-      if (status === "supported") supported++;
-      else if (status === "contradicted") contradicted++;
-      else if (status === "mixed") mixed++;
-      else insufficient++;
+      const st = (v.status || "insufficient").toLowerCase();
+      if (counts[st] !== undefined) counts[st]++;
 
       const card = document.createElement("div");
-      card.className = "claim-card";
+      card.className = `claim-card status-border-${st}`;
 
-      let quoteHtml = "";
-      const evIds = c.evidence_ids || v.evidence_ids || [];
-      if (evIds.length > 0 && evMap[evIds[0]]) {
-        const evItem = evMap[evIds[0]];
-        quoteHtml = `
-          <div class="claim-evidence-box">
-            <p class="evidence-quote">"${escapeHtml(evItem.quote)}"</p>
-            <div class="evidence-meta">Grounding: ${escapeHtml(evItem.location || "Source Passage")} [${evItem.source_id}]</div>
-          </div>
-        `;
-      }
+      const limitsHtml = (v.limitations && v.limitations.length > 0)
+        ? `<div class="claim-limitations"><strong>Limitations / Discrepancies:</strong> ${v.limitations.map(l => escapeHtml(l)).join("; ")}</div>`
+        : "";
 
       card.innerHTML = `
-        <div class="claim-card-top">
-          <span class="claim-statement">${escapeHtml(c.statement)}</span>
-          <span class="badge-verdict badge-${status}">${status}</span>
+        <div class="claim-card-header">
+          <div class="claim-id-badge">${escapeHtml(c.claim_id)}</div>
+          <span class="badge-verdict badge-${st}">${st.toUpperCase()}</span>
         </div>
-        ${quoteHtml}
-        <div class="claim-reason-box">
-          <strong>Verifier Assessment:</strong> ${escapeHtml(v.reason || "No reasoning documented")}
+        <div class="claim-statement">"${escapeHtml(c.statement)}"</div>
+        <div class="claim-reasoning">
+          <strong>Verification Assessment:</strong> ${escapeHtml(v.reason || "Evaluated by verification agent.")}
         </div>
+        ${limitsHtml}
       `;
       container.appendChild(card);
     });
 
-    document.getElementById("stat-supported-count").textContent = supported;
-    document.getElementById("stat-insufficient-count").textContent = insufficient;
-    document.getElementById("stat-mixed-count").textContent = mixed;
-    document.getElementById("stat-contradicted-count").textContent = contradicted;
+    document.getElementById("stat-supported-count").textContent = counts.supported;
+    document.getElementById("stat-insufficient-count").textContent = counts.insufficient;
+    document.getElementById("stat-mixed-count").textContent = counts.mixed;
+    document.getElementById("stat-contradicted-count").textContent = counts.contradicted;
+    document.getElementById("count-verifications").textContent = claims.length;
 
     if (claims.length === 0) {
-      container.innerHTML = '<div class="empty-state">No claims extracted in this run.</div>';
+      container.innerHTML = '<div class="empty-state">No claims found in this research run.</div>';
     }
   }
 
-  function renderReport(markdown) {
+  function renderReportMarkdown(markdown, meta) {
     const container = document.getElementById("report-rendered-container");
     if (!markdown) {
-      container.innerHTML = '<div class="empty-state">No markdown report produced for this run.</div>';
+      container.innerHTML = '<div class="empty-state">No report available for this run.</div>';
       return;
     }
 
-    let html = markdown
-      .replace(/^### (.*$)/gim, "<h3>$1</h3>")
-      .replace(/^## (.*$)/gim, "<h2>$1</h2>")
-      .replace(/^# (.*$)/gim, "<h1>$1</h1>")
-      .replace(/\*\*(.*?)\*\*/gim, "<strong>$1</strong>")
-      .replace(/\*(.*?)\*/gim, "<em>$1</em>")
-      .replace(/\[(src_[a-zA-Z0-9_-]+|ev_[a-zA-Z0-9_-]+|claim_[a-zA-Z0-9_-]+)\]/g, '<span class="citation-pill">[$1]</span>')
-      .replace(/^\s*-\s*(.*$)/gim, "<li>$1</li>")
-      .replace(/(<li>.*<\/li>)/gims, "<ul>$1</ul>")
-      .replace(/\n\n+/g, "<p></p>")
-      .replace(/\n/g, "<br>");
+    let html = escapeHtml(markdown)
+      .replace(/^# (.*$)/gim, '<h1 class="report-h1">$1</h1>')
+      .replace(/^## (.*$)/gim, '<h2 class="report-h2">$1</h2>')
+      .replace(/^### (.*$)/gim, '<h3 class="report-h3">$1</h3>')
+      .replace(/\*\*(.*?)\*\*/gim, '<strong>$1</strong>')
+      .replace(/\*(.*?)\*/gim, '<em>$1</em>')
+      .replace(/\[(src_[^\]]+|claim_[^\]]+|ev_[^\]]+)\]/g, '<span class="citation-tag">[$1]</span>')
+      .replace(/\n\n/gim, '</p><p>')
+      .replace(/\n/gim, '<br>');
 
-    container.innerHTML = html;
+    container.innerHTML = `<div class="markdown-article"><p>${html}</p></div>`;
   }
 
   function renderSourcesAndEvidence(sources, evidence) {
     const sContainer = document.getElementById("sources-list-container");
     const eContainer = document.getElementById("evidence-list-container");
-
     sContainer.innerHTML = "";
     eContainer.innerHTML = "";
 
+    document.getElementById("count-sources").textContent = sources.length;
+
     sources.forEach(s => {
       const el = document.createElement("div");
-      el.className = "source-item";
+      el.className = "source-card";
       el.innerHTML = `
-        <div class="source-title">[${s.source_id}] ${escapeHtml(s.title || "Untitled")}</div>
-        <a class="source-url" href="${s.url}" target="_blank" rel="noopener">${s.url}</a>
-        <div class="source-snippet">${escapeHtml(s.content_snippet || "")}</div>
+        <div class="source-header">
+          <span class="source-tag">${escapeHtml(s.source_id)}</span>
+          <span class="source-type">${escapeHtml(s.source_type || "web")}</span>
+        </div>
+        <div class="source-title"><a href="${escapeHtml(s.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(s.title || s.url)}</a></div>
+        <div class="source-snippet">${escapeHtml(s.content_snippet || (s.full_content ? s.full_content.substring(0, 160) + '...' : 'No snippet'))}</div>
       `;
       sContainer.appendChild(el);
     });
 
-    evidence.forEach(e => {
+    evidence.forEach(ev => {
       const el = document.createElement("div");
-      el.className = "evidence-item";
+      el.className = "evidence-card";
       el.innerHTML = `
-        <div class="source-title">[${e.evidence_id}] from ${e.source_id}</div>
-        <div class="evidence-quote">"${escapeHtml(e.quote)}"</div>
-        <div class="evidence-meta">Location: ${escapeHtml(e.location || "General passage")}</div>
+        <div class="evidence-header">
+          <span class="evidence-tag">${escapeHtml(ev.evidence_id)}</span>
+          <span class="evidence-source">${escapeHtml(ev.source_id)}</span>
+        </div>
+        <blockquote class="evidence-quote">"${escapeHtml(ev.quote)}"</blockquote>
+        <div class="evidence-meta">Location: ${escapeHtml(ev.location || "Main Text")}</div>
       `;
       eContainer.appendChild(el);
     });
@@ -253,15 +206,10 @@ document.addEventListener("DOMContentLoaded", () => {
     document.getElementById("tel-duration").textContent = `${usage.elapsed_seconds || 0}s`;
 
     const logBody = document.getElementById("terminal-log-body");
-    logBody.textContent = executionLog || "No execution.log records found for this run.";
+    logBody.textContent = executionLog || "Awaiting execution records...";
   }
 
-  document.querySelectorAll(".preset-btn").forEach(btn => {
-    btn.addEventListener("click", () => {
-      queryInput.value = btn.getAttribute("data-query");
-    });
-  });
-
+  // Mode switchers
   modeMockLabel.addEventListener("click", () => {
     modeMockLabel.classList.add("active");
     modeLiveLabel.classList.remove("active");
@@ -274,6 +222,7 @@ document.addEventListener("DOMContentLoaded", () => {
     modeLiveLabel.querySelector("input").checked = true;
   });
 
+  // Tab navigation
   document.querySelectorAll(".tab-btn").forEach(btn => {
     btn.addEventListener("click", () => {
       document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
@@ -289,6 +238,40 @@ document.addEventListener("DOMContentLoaded", () => {
     loadRunDetails(pastRunsSelect.value);
   });
 
+  function updateAgentStageUI(stage) {
+    const stages = ["planner", "researcher", "evidence", "verifier", "reporter"];
+    const stageMap = {
+      "planning": 0,
+      "researching": 1,
+      "extracting": 2,
+      "evidence_extraction": 2,
+      "verifying": 3,
+      "verification": 3,
+      "reporting": 4,
+      "report_generation": 4,
+      "completed": 5,
+    };
+
+    const currentIdx = stageMap[stage] !== undefined ? stageMap[stage] : 0;
+
+    stages.forEach((st, idx) => {
+      if (idx < currentIdx) {
+        agentCards[st].className = "pipeline-step-card completed";
+        statusBadges[st].className = "agent-status-badge badge-done";
+        statusBadges[st].textContent = "done";
+      } else if (idx === currentIdx && currentIdx < 5) {
+        agentCards[st].className = "pipeline-step-card running";
+        statusBadges[st].className = "agent-status-badge badge-running";
+        statusBadges[st].textContent = "running";
+      } else {
+        agentCards[st].className = "pipeline-step-card";
+        statusBadges[st].className = "agent-status-badge badge-idle";
+        statusBadges[st].textContent = "queued";
+      }
+    });
+  }
+
+  // Execute Multi-Agent Research with Real-Time Polling
   btnStartResearch.addEventListener("click", async () => {
     const question = queryInput.value.trim();
     if (!question) {
@@ -303,28 +286,21 @@ document.addEventListener("DOMContentLoaded", () => {
     btnStartResearch.classList.add("loading");
     btnStartResearch.querySelector(".btn-text").textContent = "Researching...";
 
+    // Reset UI states
+    progressBanner.classList.remove("hidden");
+    bannerStageText.textContent = "Launching multi-agent pipeline...";
+    bannerDetailText.textContent = `Mode: ${selectedMode.toUpperCase()} | Depth: ${selectedDepth}`;
+
     const stages = ["planner", "researcher", "evidence", "verifier", "reporter"];
     stages.forEach(st => {
-      agentCards[st].classList.remove("completed");
-      agentCards[st].classList.remove("running");
+      agentCards[st].className = "pipeline-step-card";
+      statusBadges[st].className = "agent-status-badge badge-idle";
       statusBadges[st].textContent = "queued";
     });
 
-    let activeStageIdx = 0;
-    agentCards[stages[0]].classList.add("running");
-    statusBadges[stages[0]].textContent = "running";
-
-    const stageInterval = setInterval(() => {
-      if (activeStageIdx < stages.length - 1) {
-        agentCards[stages[activeStageIdx]].classList.remove("running");
-        agentCards[stages[activeStageIdx]].classList.add("completed");
-        statusBadges[stages[activeStageIdx]].textContent = "done";
-
-        activeStageIdx++;
-        agentCards[stages[activeStageIdx]].classList.add("running");
-        statusBadges[stages[activeStageIdx]].textContent = "running";
-      }
-    }, selectedMode === "live" ? 6000 : 900);
+    agentCards["planner"].className = "pipeline-step-card running";
+    statusBadges["planner"].className = "agent-status-badge badge-running";
+    statusBadges["planner"].textContent = "running";
 
     try {
       const resp = await fetch("/api/v1/research", {
@@ -337,26 +313,77 @@ document.addEventListener("DOMContentLoaded", () => {
         }),
       });
 
-      clearInterval(stageInterval);
-
       if (!resp.ok) {
         const err = await resp.json();
-        throw new Error(err.detail || "Research failed");
+        throw new Error(err.detail || "Failed to start research");
       }
 
-      const resData = await resp.json();
-      loadPastRuns(resData.run_id);
+      const launchData = await resp.json();
+      const runId = launchData.run_id;
+
+      // Start live polling
+      if (activePollInterval) clearInterval(activePollInterval);
+
+      activePollInterval = setInterval(async () => {
+        try {
+          const statusResp = await fetch(`/api/v1/runs/${runId}/status`);
+          if (!statusResp.ok) return;
+          const statusData = await statusResp.json();
+
+          // Update Banner
+          bannerStageText.textContent = statusData.message || `Processing: ${statusData.stage}`;
+          bannerDetailText.textContent = `Run ID: ${runId} | Status: ${statusData.status.toUpperCase()}`;
+
+          // Update Agent Cards
+          updateAgentStageUI(statusData.stage);
+
+          // Update Terminal Logs live
+          if (statusData.log_tail) {
+            const logBody = document.getElementById("terminal-log-body");
+            logBody.textContent = statusData.log_tail;
+            logBody.scrollTop = logBody.scrollHeight;
+          }
+
+          if (statusData.status === "completed") {
+            clearInterval(activePollInterval);
+            progressBanner.classList.add("hidden");
+            btnStartResearch.disabled = false;
+            btnStartResearch.classList.remove("loading");
+            btnStartResearch.querySelector(".btn-text").textContent = "Execute Multi-Agent Research";
+
+            // Reload history and select this run
+            await loadPastRuns(runId);
+
+            // Automatically switch to the Synthesized Report tab
+            document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
+            document.querySelectorAll(".tab-pane").forEach(p => p.classList.remove("active"));
+            const reportBtn = document.querySelector('[data-tab="tab-report"]');
+            if (reportBtn) reportBtn.classList.add("active");
+            document.getElementById("tab-report").classList.add("active");
+          } else if (statusData.status === "failed") {
+            clearInterval(activePollInterval);
+            progressBanner.classList.add("hidden");
+            btnStartResearch.disabled = false;
+            btnStartResearch.classList.remove("loading");
+            btnStartResearch.querySelector(".btn-text").textContent = "Execute Multi-Agent Research";
+            alert(`Research pipeline encountered an error: ${statusData.error || statusData.message}`);
+          }
+        } catch (pollErr) {
+          console.error("Polling error", pollErr);
+        }
+      }, 1200);
 
     } catch (e) {
-      clearInterval(stageInterval);
-      alert("Research error: " + e.message);
-    } finally {
+      if (activePollInterval) clearInterval(activePollInterval);
+      progressBanner.classList.add("hidden");
       btnStartResearch.disabled = false;
       btnStartResearch.classList.remove("loading");
       btnStartResearch.querySelector(".btn-text").textContent = "Execute Multi-Agent Research";
+      alert("Research error: " + e.message);
     }
   });
 
+  // Fact-Verification Lab
   const btnTestVerification = document.getElementById("btn-test-verification");
   const labClaimInput = document.getElementById("lab-claim-input");
   const labEvidenceInput = document.getElementById("lab-evidence-input");
@@ -423,6 +450,7 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   });
 
+  // Copy & Download Report
   document.getElementById("btn-copy-report").addEventListener("click", () => {
     if (!currentRunData?.report_markdown) return;
     navigator.clipboard.writeText(currentRunData.report_markdown)

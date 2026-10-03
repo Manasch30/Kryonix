@@ -8,32 +8,44 @@ class PlannerAgent(BaseAgent):
     async def plan(self, question: str, max_subquestions: int = 5) -> ResearchPlan:
         system_prompt = (
             "You are the Kryonix Planner Agent. Your responsibility is to decompose an open-ended research "
-            "question into 3 to 5 bounded, non-overlapping subquestions. Focus on empirical facts, architectures, "
+            "question into 3 to 5 bounded, non-overlapping subquestions. Focus on empirical facts, mechanisms, "
             "benchmarks, trade-offs, and verifiable data. Return strict valid JSON conforming to the schema:\n"
             "{\n"
             '  "research_question": "...",\n'
-            '  "subquestions": [{"id": "sq-1", "question": "...", "priority": "high|medium|low", "search_strategy": ["..."]}],\n'
-            '  "source_preferences": ["..."],\n'
-            '  "max_sources": 12\n'
+            '  "subquestions": [{"id": "sq-1", "question": "...", "priority": "high", "search_strategy": ["..."]}],\n'
+            '  "source_preferences": ["primary sources", "scientific reviews"],\n'
+            '  "max_sources": 10\n'
             "}"
         )
         user_prompt = f"Decompose this research question (maximum {max_subquestions} subquestions):\n{question}"
-        raw_output = await self.call_llm(system_prompt, user_prompt, max_tokens=1000)
+        raw_output = await self.call_llm(system_prompt, user_prompt, max_tokens=3500)
         data = self.parse_json_safely(raw_output)
+
+        subquestions_raw = data.get("subquestions", [])
+        if not subquestions_raw and "items" in data:
+            subquestions_raw = data["items"]
+
+        # Fallback if model returned empty or unstructured output
+        if not subquestions_raw:
+            subquestions_raw = [
+                {"id": "sq-1", "question": f"Core mechanisms and primary evidence for {question}", "priority": "high", "search_strategy": [question]},
+                {"id": "sq-2", "question": f"Empirical findings and clinical/benchmark outcomes for {question}", "priority": "high", "search_strategy": [f"{question} empirical studies"]},
+                {"id": "sq-3", "question": f"Safety, limitations, and contraindications regarding {question}", "priority": "medium", "search_strategy": [f"{question} limitations risks"]},
+            ]
 
         subquestions = [
             SubQuestion(
                 id=sq.get("id", f"sq-{i+1}"),
-                question=sq.get("question", ""),
+                question=sq.get("question", f"Subquestion on {question}"),
                 priority=sq.get("priority", "high"),
-                search_strategy=sq.get("search_strategy", []),
+                search_strategy=sq.get("search_strategy", [sq.get("question", question)]),
             )
-            for i, sq in enumerate(data.get("subquestions", [])[:max_subquestions])
+            for i, sq in enumerate(subquestions_raw[:max_subquestions])
         ]
 
         return ResearchPlan(
             research_question=data.get("research_question", question),
             subquestions=subquestions,
             source_preferences=data.get("source_preferences", ["primary sources", "official documentation"]),
-            max_sources=min(data.get("max_sources", 12), 20),
+            max_sources=min(data.get("max_sources", 10), 20),
         )

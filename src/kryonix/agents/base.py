@@ -1,4 +1,5 @@
 import json
+import re
 from typing import Any
 from kryonix.budgets.manager import BudgetManager
 from kryonix.providers.base import LLMProvider, Message
@@ -26,7 +27,7 @@ class BaseAgent:
         system_prompt: str,
         user_prompt: str,
         *,
-        max_tokens: int = 2500,
+        max_tokens: int = 4000,
         temperature: float = 0.0,
     ) -> str:
         """Call LLM with mandatory pre-budget reservation and usage accounting."""
@@ -52,38 +53,56 @@ class BaseAgent:
         return response.content
 
     def parse_json_safely(self, text: str) -> dict[str, Any]:
-        """Extract and parse JSON object from model output robustly with bracket balancing."""
-        text = text.strip()
+        """Extract and parse JSON object or array from model output robustly with bracket balancing."""
+        if not text:
+            return {}
 
-        # 1. Markdown code blocks
-        if "```json" in text:
-            for chunk in text.split("```json")[1:]:
+        # 0. Strip reasoning <think>...</think> blocks from reasoning models
+        cleaned = re.sub(r"<think>.*?</think>", "", text, flags=re.DOTALL).strip()
+        if not cleaned:
+            cleaned = text.strip()
+
+        # Helper to try parsing with trailing comma cleanup
+        def try_parse(raw: str) -> Any | None:
+            raw = raw.strip()
+            try:
+                return json.loads(raw)
+            except Exception:
+                pass
+            # Try cleaning trailing commas
+            cleaned_commas = re.sub(r",\s*([\]}])", r"\1", raw)
+            try:
+                return json.loads(cleaned_commas)
+            except Exception:
+                return None
+
+        # 1. Markdown code blocks (```json ... ```)
+        if "```json" in cleaned:
+            for chunk in cleaned.split("```json")[1:]:
                 block = chunk.split("```")[0].strip()
-                try:
-                    return json.loads(block)
-                except Exception:
-                    pass
-        if "```" in text:
-            for chunk in text.split("```")[1::2]:
-                try:
-                    return json.loads(chunk.strip())
-                except Exception:
-                    pass
+                res = try_parse(block)
+                if res is not None:
+                    return res if isinstance(res, dict) else {"items": res}
 
-        # 2. Direct load
-        try:
-            return json.loads(text)
-        except json.JSONDecodeError:
-            pass
+        if "```" in cleaned:
+            for chunk in cleaned.split("```")[1::2]:
+                res = try_parse(chunk.strip())
+                if res is not None:
+                    return res if isinstance(res, dict) else {"items": res}
 
-        # 3. Balanced brace parsing (ignores reasoning prefix or conversational suffix)
-        start = text.find("{")
+        # 2. Direct parse
+        res = try_parse(cleaned)
+        if res is not None:
+            return res if isinstance(res, dict) else {"items": res}
+
+        # 3. Balanced brace parsing for JSON Object {...}
+        start = cleaned.find("{")
         while start != -1:
             depth = 0
             in_string = False
             escape = False
-            for i in range(start, len(text)):
-                c = text[i]
+            for i in range(start, len(cleaned)):
+                c = cleaned[i]
                 if escape:
                     escape = False
                     continue
@@ -99,11 +118,42 @@ class BaseAgent:
                     elif c == "}":
                         depth -= 1
                         if depth == 0:
-                            candidate = text[start:i+1]
-                            try:
-                                return json.loads(candidate)
-                            except json.JSONDecodeError:
-                                break
-            start = text.find("{", start + 1)
+                            candidate = cleaned[start:i+1]
+                            res = try_parse(candidate)
+                            if res is not None and isinstance(res, dict):
+                                return res
+                            break
+            start = cleaned.find("{", start + 1)
 
-        raise ValueError(f"Failed to parse structured JSON from agent '{self.name}' response: {text[:200]}...")
+        # 4. Balanced bracket parsing for JSON Array [...]
+        start_arr = cleaned.find("[")
+        while start_arr != -1:
+            depth = 0
+            in_string = False
+            escape = False
+            for i in range(start_arr, len(cleaned)):
+                c = cleaned[i]
+                if escape:
+                    escape = False
+                    continue
+                if c == "\\":
+                    escape = True
+                    continue
+                if c == '"':
+                    in_string = not in_string
+                    continue
+                if not in_string:
+                    if c == "[":
+                        depth += 1
+                    elif c == "]":
+                        depth -= 1
+                        if depth == 0:
+                            candidate = cleaned[start_arr:i+1]
+                            res = try_parse(candidate)
+                            if res is not None and isinstance(res, list):
+                                return {"items": res}
+                            break
+            start_arr = cleaned.find("[", start_arr + 1)
+
+        # 5. Fallback: return empty dict rather than crashing the pipeline
+        return {}

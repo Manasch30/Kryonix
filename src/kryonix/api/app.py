@@ -1,7 +1,10 @@
+import asyncio
 import json
+import uuid
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException
 from fastapi.responses import HTMLResponse, FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -26,6 +29,9 @@ STATIC_DIR.mkdir(parents=True, exist_ok=True)
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 
 orchestrator = ResearchOrchestrator()
+
+# In-memory tracking of active run execution state
+RUN_STATUS: dict[str, dict[str, Any]] = {}
 
 
 class ResearchRequest(BaseModel):
@@ -97,6 +103,51 @@ async def list_runs():
     return {"runs": runs}
 
 
+@app.get("/api/v1/runs/{run_id}/status")
+async def get_run_status(run_id: str):
+    """Real-time polling endpoint for live background research progress."""
+    settings = get_settings()
+    log_tail = ""
+    run_dir = settings.runs_dir / run_id
+    log_file = run_dir / "execution.log"
+    if log_file.exists():
+        try:
+            lines = log_file.read_text(encoding="utf-8").splitlines()
+            log_tail = "\n".join(lines[-35:])
+        except Exception:
+            pass
+
+    if run_id in RUN_STATUS:
+        info = RUN_STATUS[run_id]
+        return {
+            "run_id": run_id,
+            "status": info.get("status", "running"),
+            "stage": info.get("stage", "init"),
+            "message": info.get("message", "Processing..."),
+            "error": info.get("error"),
+            "log_tail": log_tail,
+        }
+
+    # Check if persisted on disk
+    meta_file = run_dir / "run_metadata.json"
+    if meta_file.exists():
+        try:
+            with open(meta_file) as f:
+                meta = json.load(f)
+            return {
+                "run_id": run_id,
+                "status": meta.get("status", "completed"),
+                "stage": "completed",
+                "message": "Research run completed",
+                "error": meta.get("error_message"),
+                "log_tail": log_tail,
+            }
+        except Exception:
+            pass
+
+    raise HTTPException(status_code=404, detail=f"Run '{run_id}' not found")
+
+
 @app.get("/api/v1/runs/{run_id}")
 async def get_run_details(run_id: str):
     settings = get_settings()
@@ -147,22 +198,59 @@ async def get_run_details(run_id: str):
 
 @app.post("/api/v1/research")
 async def start_research(req: ResearchRequest):
-    try:
-        ctx = await orchestrator.execute(
-            question=req.question,
-            mode=req.mode,
-            depth=req.depth,
-        )
-        return {
-            "run_id": ctx.run_id,
-            "status": ctx.status,
-            "sources_count": len(ctx.sources),
-            "claims_count": len(ctx.claims),
-            "verifications_count": len(ctx.verifications),
-            "budget": ctx.budget_summary,
-        }
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    """Launch non-blocking background research task and return immediately."""
+    run_id = f"run_{datetime.now(timezone.utc).strftime('%Y%m%d_%H%M%S')}_{uuid.uuid4().hex[:6]}"
+
+    RUN_STATUS[run_id] = {
+        "status": "running",
+        "stage": "planning",
+        "message": "Initializing Kryonix multi-agent pipeline...",
+        "error": None,
+        "started_at": datetime.now(timezone.utc).isoformat(),
+    }
+
+    async def _run_in_background():
+        def on_step(stage: str, state: str):
+            if run_id in RUN_STATUS:
+                RUN_STATUS[run_id]["stage"] = stage
+                stage_names = {
+                    "planning": "PlannerAgent: Decomposing question",
+                    "researching": "ResearchAgent: Live web retrieval",
+                    "evidence_extraction": "EvidenceAgent: Extracting quotes & claims",
+                    "verification": "VerificationAgent: Evaluating claims against evidence",
+                    "report_generation": "ReportAgent: Synthesizing cited report",
+                }
+                desc = stage_names.get(stage, stage)
+                RUN_STATUS[run_id]["message"] = f"{desc} ({state})..."
+
+        try:
+            await orchestrator.execute(
+                question=req.question,
+                run_id=run_id,
+                mode=req.mode,
+                depth=req.depth,
+                on_step=on_step,
+            )
+            if run_id in RUN_STATUS:
+                RUN_STATUS[run_id]["status"] = "completed"
+                RUN_STATUS[run_id]["stage"] = "completed"
+                RUN_STATUS[run_id]["message"] = "Research pipeline completed successfully."
+        except Exception as e:
+            if run_id in RUN_STATUS:
+                RUN_STATUS[run_id]["status"] = "failed"
+                RUN_STATUS[run_id]["stage"] = "failed"
+                RUN_STATUS[run_id]["error"] = str(e)
+                RUN_STATUS[run_id]["message"] = f"Pipeline error: {e}"
+
+    # Fire and forget background execution task
+    asyncio.create_task(_run_in_background())
+
+    return {
+        "run_id": run_id,
+        "status": "running",
+        "mode": req.mode,
+        "message": "Research task launched asynchronously",
+    }
 
 
 @app.post("/api/v1/verify")

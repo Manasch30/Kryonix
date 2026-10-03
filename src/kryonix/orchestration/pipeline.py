@@ -1,22 +1,25 @@
-import asyncio
 import uuid
 from datetime import datetime, timezone
-from typing import Any, Callable
-from kryonix.config.settings import KryonixSettings, get_settings
-from kryonix.budgets.manager import BudgetManager
-from kryonix.domain.models.run import RunContext
-from kryonix.providers.base import LLMProvider, SearchProvider, SourceFetchProvider
-from kryonix.providers.llm.mock import MockLLMProvider
-from kryonix.providers.llm.agentrouter import AgentRouterProvider
-from kryonix.providers.search.mock import MockSearchProvider
-from kryonix.providers.source.mock import MockSourceFetchProvider
-from kryonix.agents.planner import PlannerAgent
-from kryonix.agents.researcher import ResearchAgent
+from pathlib import Path
+from typing import Callable
+
 from kryonix.agents.evidence import EvidenceAgent
-from kryonix.agents.verifier import VerificationAgent
+from kryonix.agents.planner import PlannerAgent
 from kryonix.agents.reporter import ReportAgent
-from kryonix.storage.run_store import RunStore
+from kryonix.agents.researcher import ResearchAgent
+from kryonix.agents.verifier import VerificationAgent
+from kryonix.budgets.manager import BudgetManager
+from kryonix.config.settings import KryonixSettings, get_settings
+from kryonix.domain.models.run import RunContext
 from kryonix.observability.logger import TerminalLogger
+from kryonix.providers.base import LLMProvider, SearchProvider, SourceFetchProvider
+from kryonix.providers.llm.agentrouter import AgentRouterProvider
+from kryonix.providers.llm.mock import MockLLMProvider
+from kryonix.providers.search.duckduckgo import DuckDuckGoSearchProvider
+from kryonix.providers.search.mock import MockSearchProvider
+from kryonix.providers.source.http import HttpSourceFetchProvider
+from kryonix.providers.source.mock import MockSourceFetchProvider
+from kryonix.storage.run_store import RunStore
 
 
 class ResearchOrchestrator:
@@ -32,23 +35,45 @@ class ResearchOrchestrator:
     ):
         self.settings = settings or get_settings()
         self.run_store = run_store or RunStore(self.settings.runs_dir)
-
-        # Provider initialization
         self.llm_provider = llm_provider
-        self.search_provider = search_provider or MockSearchProvider()
-        self.source_fetcher = source_fetcher or MockSourceFetchProvider()
+        self.search_provider = search_provider
+        self.source_fetcher = source_fetcher
 
-    def _resolve_llm_provider(self, mode: str) -> LLMProvider:
+    def _resolve_providers(self, mode: str) -> tuple[LLMProvider, SearchProvider, SourceFetchProvider]:
+        """Resolve LLM, Search, and Source fetchers dynamically based on mode (live vs mock)."""
+        is_live = mode == "live" or (mode == "hybrid" and self.settings.llm_provider == "agentrouter")
+
+        # LLM
         if self.llm_provider is not None:
-            return self.llm_provider
-        if mode == "live" or (mode == "hybrid" and self.settings.llm_provider == "agentrouter"):
-            return AgentRouterProvider(settings=self.settings)
-        return MockLLMProvider()
+            llm = self.llm_provider
+        elif is_live:
+            llm = AgentRouterProvider(settings=self.settings)
+        else:
+            llm = MockLLMProvider()
+
+        # Search
+        if self.search_provider is not None:
+            search = self.search_provider
+        elif is_live:
+            search = DuckDuckGoSearchProvider()
+        else:
+            search = MockSearchProvider()
+
+        # Source Fetcher
+        if self.source_fetcher is not None:
+            fetcher = self.source_fetcher
+        elif is_live:
+            fetcher = HttpSourceFetchProvider()
+        else:
+            fetcher = MockSourceFetchProvider()
+
+        return llm, search, fetcher
 
     async def execute(
         self,
         question: str,
         *,
+        run_id: str | None = None,
         mode: str | None = None,
         depth: str | None = None,
         on_step: Callable[[str, str], None] | None = None,
@@ -57,10 +82,12 @@ class ResearchOrchestrator:
         """Execute the 5-step bounded research loop end-to-end."""
         effective_mode = mode or self.settings.kryonix_mode
         effective_depth = depth or self.settings.kryonix_depth
-        llm = self._resolve_llm_provider(effective_mode)
+        llm, search, fetcher = self._resolve_providers(effective_mode)
 
-        run_id = f"run_{datetime.now(timezone.utc).strftime('%Y%m%d_%H%M%S')}_{uuid.uuid4().hex[:6]}"
+        run_id = run_id or f"run_{datetime.now(timezone.utc).strftime('%Y%m%d_%H%M%S')}_{uuid.uuid4().hex[:6]}"
         run_dir = self.settings.runs_dir / run_id
+        run_dir.mkdir(parents=True, exist_ok=True)
+
         logger = TerminalLogger(run_id=run_id, log_file=run_dir / "execution.log", verbose=verbose)
         logger.log_event("Init", f"Starting research run [mode={effective_mode}, depth={effective_depth}]")
         logger.log_event("Init", f"Question: \"{question}\"")
@@ -85,7 +112,7 @@ class ResearchOrchestrator:
             max_run_seconds=self.settings.max_run_seconds,
         )
 
-        # Agents
+        # Specialized Kryonix Agents
         planner = PlannerAgent(
             name="PlannerAgent",
             role_description="Decompose question into subquestions",
@@ -99,8 +126,8 @@ class ResearchOrchestrator:
             llm=llm,
             budget=budget,
             model_name=self.settings.researcher_model,
-            search_provider=self.search_provider,
-            source_fetcher=self.source_fetcher,
+            search_provider=search,
+            source_fetcher=fetcher,
         )
         evidence_agent = EvidenceAgent(
             name="EvidenceAgent",
@@ -135,7 +162,7 @@ class ResearchOrchestrator:
             if on_step:
                 on_step("planning", "completed")
 
-            # 2. Researching
+            # 2. Researching (Retrieval)
             ctx.status = "researching"
             if on_step:
                 on_step("researching", "started")
@@ -160,7 +187,7 @@ class ResearchOrchestrator:
             if on_step:
                 on_step("evidence_extraction", "completed")
 
-            # Deduplicate and normalize claims before verification (Section 66A.5 & 66A.8)
+            # Deduplicate and normalize claims before verification
             unique_claims = []
             seen_statements = set()
             for c in ctx.claims:
@@ -169,7 +196,7 @@ class ResearchOrchestrator:
                     seen_statements.add(stmt_key)
                     c.claim_id = f"claim_{len(unique_claims) + 1:03d}"
                     unique_claims.append(c)
-            ctx.claims = unique_claims[:4]
+            ctx.claims = unique_claims[:6]
 
             # 4. Verification
             ctx.status = "verifying"
@@ -204,6 +231,7 @@ class ResearchOrchestrator:
         except Exception as e:
             ctx.status = "failed"
             ctx.error_message = str(e)
+            logger.log_event("Error", f"Pipeline execution failed: {e}")
             raise e
         finally:
             ctx.updated_at = datetime.now(timezone.utc)

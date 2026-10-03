@@ -2,7 +2,7 @@ import hashlib
 from typing import Any
 from kryonix.agents.base import BaseAgent
 from kryonix.domain.models.plan import SubQuestion
-from kryonix.domain.models.source import Source
+from kryonix.domain.models.source import Source, SourceType
 from kryonix.providers.base import SearchProvider, SourceFetchProvider
 
 
@@ -27,7 +27,7 @@ class ResearchAgent(BaseAgent):
         self,
         subquestion: SubQuestion,
         existing_urls: set[str],
-        limit: int = 3,
+        limit: int = 2,
     ) -> list[Source]:
         """Query search engine, deduplicate, fetch content, and normalize sources."""
         sources: list[Source] = []
@@ -52,17 +52,29 @@ class ResearchAgent(BaseAgent):
                 src_hash = hashlib.sha256(fetched.canonical_url.encode()).hexdigest()[:8]
                 src_id = f"src_{src_hash}"
 
-                stype = "paper" if "arxiv" in res.url else ("documentation" if "docs" in res.url else "other")
+                text_content = fetched.text.strip()
+                if len(text_content) < 100:
+                    text_content = f"Abstract & Summary: {res.snippet}" if res.snippet else text_content
+                # Cap content at 8,000 characters
+                text_content = text_content[:8000]
+
+                # Determine allowed SourceType
+                stype: SourceType = "paper" if ("arxiv" in res.url or "pubmed" in res.url or "pmc" in res.url) else (
+                    "documentation" if "docs" in res.url else "academic"
+                )
+
+                # Prefer descriptive title
+                title = res.title if (res.title and len(res.title) > len(fetched.title)) else (fetched.title or res.title or res.url)
 
                 sources.append(
                     Source(
                         source_id=src_id,
                         url=fetched.url,
                         canonical_url=fetched.canonical_url,
-                        title=fetched.title or res.title,
+                        title=title,
                         source_type=stype,
                         content_snippet=res.snippet,
-                        full_content=fetched.text,
+                        full_content=text_content,
                         relevance_score=res.score,
                         subquestion_id=subquestion.id,
                         reason=f"Relevant to {subquestion.id}",

@@ -28,9 +28,9 @@
         </div>
 
         <div class="run-selector-wrapper">
-          <label for="past-runs-select">Past Runs:</label>
+          <label for="past-runs-select">History:</label>
           <select id="past-runs-select">
-            <option value="">Loading runs...</option>
+            <option value="">No past runs selected</option>
           </select>
         </div>
       </div>
@@ -42,13 +42,13 @@
         <div class="card-header">
           <h2>New Research & Verification Query</h2>
           <div class="mode-toggles">
-            <label class="mode-badge active" id="mode-mock-label">
-              <input type="radio" name="research-mode" value="mock" checked>
-              <span>⚡ Mock (Offline 0-Token)</span>
+            <label class="mode-badge" id="mode-mock-label">
+              <input type="radio" name="research-mode" value="mock">
+              <span>⚡ Mock (Offline 0-Token Fixtures)</span>
             </label>
-            <label class="mode-badge" id="mode-live-label">
-              <input type="radio" name="research-mode" value="live">
-              <span>🧠 Live (AgentRouter: deepseek-v4-flash)</span>
+            <label class="mode-badge active" id="mode-live-label">
+              <input type="radio" name="research-mode" value="live" checked>
+              <span>🌐 Live (AgentRouter + Real Web Search)</span>
             </label>
           </div>
         </div>
@@ -57,17 +57,10 @@
           <textarea 
             id="query-input" 
             rows="3" 
-            placeholder="Enter an open-ended research question (e.g., What are the main differences between PostgreSQL and MongoDB?)..."
+            placeholder="Enter any research question (e.g. Creatine supplementation and brain health, or empirical trade-offs of distributed consensus algorithms)..."
           ></textarea>
 
           <div class="form-bottom">
-            <div class="presets-group">
-              <span class="presets-label">Quick Prompts:</span>
-              <button type="button" class="preset-btn" data-query="What are the main differences between PostgreSQL and MongoDB?">PostgreSQL vs MongoDB</button>
-              <button type="button" class="preset-btn" data-query="What are the empirical trade-offs of bounded task scheduling in multi-agent research engines?">Bounded Scheduling Trade-offs</button>
-              <button type="button" class="preset-btn" data-query="What does empirical research show about network partition recovery in distributed systems?">Network Partition Fault Tolerance</button>
-            </div>
-
             <div class="action-group">
               <select id="depth-select" class="depth-dropdown">
                 <option value="standard">Standard Depth (Bounded)</option>
@@ -83,88 +76,78 @@
         </div>
       </section>
 
-      <!-- Multi-Agent Pipeline Stepper -->
+      <!-- Active Pipeline Status Banner -->
+      <div id="live-progress-banner" class="progress-banner hidden">
+        <div class="banner-spinner"></div>
+        <div class="banner-content">
+          <span class="banner-title" id="banner-stage-text">Initializing Agent Pipeline...</span>
+          <span class="banner-subtext" id="banner-detail-text">Awaiting next stage</span>
+        </div>
+      </div>
+
+      <!-- Agent Pipeline Architecture Visualization -->
       <section class="pipeline-section">
-        <div class="pipeline-header">
-          <h3>5-Stage Multi-Agent Orchestration</h3>
-          <span class="run-id-badge" id="active-run-id">No active run selected</span>
+        <div class="section-title">
+          <h3>5-Stage Agent Orchestration Pipeline</h3>
+          <span class="budget-badge" id="budget-ceiling-badge">Bounded Budget: 15 LLM / 12 Search</span>
         </div>
 
-        <div class="agents-grid">
-          <!-- 1. Planner -->
-          <div class="agent-card" id="agent-card-planner">
-            <div class="agent-header">
-              <span class="agent-icon">🧭</span>
-              <div class="agent-titles">
-                <span class="agent-role">Planner Agent</span>
-                <span class="agent-model">deepseek-v4-flash</span>
-              </div>
-              <span class="agent-status-badge" id="status-badge-planner">idle</span>
+        <div class="pipeline-steps">
+          <!-- Step 1: Planner -->
+          <div class="pipeline-step-card" id="agent-card-planner">
+            <div class="step-num">1</div>
+            <div class="step-info">
+              <div class="step-name">PlannerAgent</div>
+              <div class="step-role">Decomposes question into bounded subquestions</div>
             </div>
-            <p class="agent-desc">Decomposes open-ended questions into 3–5 bounded subquestions & search strategies.</p>
-            <div class="agent-metrics" id="agent-metric-planner">0 subquestions</div>
+            <span class="agent-status-badge badge-idle" id="status-planner">idle</span>
           </div>
 
-          <!-- 2. Researcher -->
-          <div class="agent-card" id="agent-card-researcher">
-            <div class="agent-header">
-              <span class="agent-icon">🔍</span>
-              <div class="agent-titles">
-                <span class="agent-role">Research Agent</span>
-                <span class="agent-model">Public Search + HTTP</span>
-              </div>
-              <span class="agent-status-badge" id="status-badge-researcher">idle</span>
+          <!-- Step 2: Researcher -->
+          <div class="pipeline-step-card" id="agent-card-researcher">
+            <div class="step-num">2</div>
+            <div class="step-info">
+              <div class="step-name">ResearchAgent</div>
+              <div class="step-role">Web retrieval & canonical deduplication</div>
             </div>
-            <p class="agent-desc">Dispatches search queries, canonicalizes URLs, and retrieves normalized source documents.</p>
-            <div class="agent-metrics" id="agent-metric-researcher">0 sources found</div>
+            <span class="agent-status-badge badge-idle" id="status-researcher">idle</span>
           </div>
 
-          <!-- 3. Evidence Extractor -->
-          <div class="agent-card" id="agent-card-evidence">
-            <div class="agent-header">
-              <span class="agent-icon">📑</span>
-              <div class="agent-titles">
-                <span class="agent-role">Evidence Agent</span>
-                <span class="agent-model">deepseek-v4-flash</span>
-              </div>
-              <span class="agent-status-badge" id="status-badge-evidence">idle</span>
+          <!-- Step 3: Evidence -->
+          <div class="pipeline-step-card" id="agent-card-evidence">
+            <div class="step-num">3</div>
+            <div class="step-info">
+              <div class="step-name">EvidenceAgent</div>
+              <div class="step-role">Extracts quotes & atomic candidate claims</div>
             </div>
-            <p class="agent-desc">Extracts verifiable snippet quotes with location references and atomic claims.</p>
-            <div class="agent-metrics" id="agent-metric-evidence">0 snippets & 0 claims</div>
+            <span class="agent-status-badge badge-idle" id="status-evidence">idle</span>
           </div>
 
-          <!-- 4. Verifier -->
-          <div class="agent-card" id="agent-card-verifier">
-            <div class="agent-header">
-              <span class="agent-icon">⚖️</span>
-              <div class="agent-titles">
-                <span class="agent-role">Verification Agent</span>
-                <span class="agent-model">Independent Verifier</span>
-              </div>
-              <span class="agent-status-badge" id="status-badge-verifier">idle</span>
+          <!-- Step 4: Verifier -->
+          <div class="pipeline-step-card" id="agent-card-verifier">
+            <div class="step-num">4</div>
+            <div class="step-info">
+              <div class="step-name">VerificationAgent</div>
+              <div class="step-role">Verifies claims against evidence strictly</div>
             </div>
-            <p class="agent-desc">Cross-checks claims against evidence: supported, contradicted, mixed, or insufficient.</p>
-            <div class="agent-metrics" id="agent-metric-verifier">0 verified</div>
+            <span class="agent-status-badge badge-idle" id="status-verifier">idle</span>
           </div>
 
-          <!-- 5. Reporter -->
-          <div class="agent-card" id="agent-card-reporter">
-            <div class="agent-header">
-              <span class="agent-icon">📝</span>
-              <div class="agent-titles">
-                <span class="agent-role">Report Agent</span>
-                <span class="agent-model">deepseek-v4-flash</span>
-              </div>
-              <span class="agent-status-badge" id="status-badge-reporter">idle</span>
+          <!-- Step 5: Reporter -->
+          <div class="pipeline-step-card" id="agent-card-reporter">
+            <div class="step-num">5</div>
+            <div class="step-info">
+              <div class="step-name">ReportAgent</div>
+              <div class="step-role">Synthesizes structured cited report</div>
             </div>
-            <p class="agent-desc">Synthesizes findings, uncertainty language, and citations into an auditable report.</p>
-            <div class="agent-metrics" id="agent-metric-reporter">Ready</div>
+            <span class="agent-status-badge badge-idle" id="status-reporter">idle</span>
           </div>
         </div>
       </section>
 
-      <!-- Detailed Results Tabs -->
-      <section class="results-section">
+      <!-- Results & Inspection Views -->
+      <section class="results-container">
+        <!-- Tabs Navigation -->
         <div class="tabs-nav">
           <button class="tab-btn active" data-tab="tab-verification">
             <span>⚖️ Fact-Verification Matrix</span>
@@ -209,7 +192,7 @@
             </div>
 
             <div class="claims-list" id="claims-verification-container">
-              <div class="empty-state">No research run selected. Run a query or choose a past run above.</div>
+              <div class="empty-state">No research run loaded. Enter a research question above to run the pipeline.</div>
             </div>
           </div>
 
@@ -224,18 +207,18 @@
               <div class="lab-inputs">
                 <div class="input-block">
                   <label for="lab-claim-input"><strong>Factual Assertion / Claim to Verify:</strong></label>
-                  <textarea id="lab-claim-input" rows="2" placeholder="e.g. Approach X achieved 40% memory reduction compared to recursive baselines."></textarea>
+                  <textarea id="lab-claim-input" rows="2" placeholder="e.g. Creatine supplementation significantly improves short-term memory in sleep-deprived individuals."></textarea>
                 </div>
 
                 <div class="input-block">
                   <label for="lab-evidence-input"><strong>Grounding Source Evidence / Passage:</strong></label>
-                  <textarea id="lab-evidence-input" rows="3" placeholder="e.g. In simulated benchmarks, memory utilization dropped by 40% when recursion was removed. However, no specific approach name was cited in the benchmark report."></textarea>
+                  <textarea id="lab-evidence-input" rows="3" placeholder="e.g. In a randomized double-blind trial of 40 sleep-deprived subjects, creatine supplementation (20g/day for 5 days) demonstrated a statistically significant improvement in forward digit span and working memory performance."></textarea>
                 </div>
 
                 <div class="lab-actions">
                   <div class="lab-mode-picker">
-                    <label><input type="radio" name="lab-mode" value="mock" checked> Mock Engine</label>
-                    <label><input type="radio" name="lab-mode" value="live"> Live AgentRouter</label>
+                    <label><input type="radio" name="lab-mode" value="live" checked> Live AgentRouter</label>
+                    <label><input type="radio" name="lab-mode" value="mock"> Mock Engine</label>
                   </div>
                   <button id="btn-test-verification" class="btn-primary">
                     <span>Evaluate Claim Against Evidence ⚖️</span>
@@ -274,7 +257,7 @@
               <button class="btn-secondary" id="btn-download-report">Download Report.md</button>
             </div>
             <div class="report-rendered-view" id="report-rendered-container">
-              <div class="empty-state">No report generated yet.</div>
+              <div class="empty-state">No report generated yet. Run a query to synthesize verified findings.</div>
             </div>
           </div>
 

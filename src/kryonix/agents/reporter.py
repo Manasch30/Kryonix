@@ -1,3 +1,4 @@
+import re
 from kryonix.agents.base import BaseAgent
 from kryonix.domain.models.claim import Claim
 from kryonix.domain.models.evidence import Evidence
@@ -34,7 +35,8 @@ class ReportAgent(BaseAgent):
             "## Conflicting Evidence\n"
             "## Limitations\n"
             "## Sources\n"
-            "Ensure all factual statements include bracketed source/evidence citations e.g. [src_001, ev_001]."
+            "Ensure all factual statements include bracketed source/evidence citations e.g. [src_..., ev_...]. "
+            "Do NOT include conversational meta-text or raw thinking tags."
         )
         user_prompt = (
             f"Generate report for question: '{question}'\n"
@@ -43,7 +45,12 @@ class ReportAgent(BaseAgent):
             f"Evidence count: {len(evidence)}"
         )
 
-        markdown = await self.call_llm(system_prompt, user_prompt, max_tokens=2500)
+        raw_markdown = await self.call_llm(system_prompt, user_prompt, max_tokens=4000)
+
+        # Strip any thinking tags from the report
+        markdown = re.sub(r"<think>.*?</think>", "", raw_markdown, flags=re.DOTALL).strip()
+        if not markdown:
+            markdown = raw_markdown.strip()
 
         findings = [
             Finding(
@@ -53,7 +60,7 @@ class ReportAgent(BaseAgent):
                 claim_ids=[c.claim_id],
                 status=c.verification_status,
             )
-            for i, c in enumerate(claims[:3])
+            for i, c in enumerate(claims[:4])
         ]
 
         conflicts = [
@@ -62,15 +69,15 @@ class ReportAgent(BaseAgent):
         ]
 
         limitations = [
-            "Evidence gathered reflects available public web documents and official documentation.",
-            "Some claims remain subject to verification limitations based on laboratory settings.",
+            "Evidence gathered reflects publicly accessible peer-reviewed indexes and articles.",
+            "Verification status is bounded to explicit textual support extracted from retrieved sources.",
         ]
 
         return ResearchReport(
             run_id=run_id,
             title=f"Research Report: {question}",
             research_question=question,
-            executive_summary=f"Synthesized findings for {question}. Verified: {verified_count}, Mixed: {mixed_count}, Insufficient: {insufficient_count}.",
+            executive_summary=f"Synthesized findings for '{question}'. Verified claims: {verified_count}, Divergent/Mixed: {mixed_count}, Insufficient: {insufficient_count}.",
             scope_and_method="Multi-agent decomposition, public retrieval, evidence isolation, and independent verification.",
             findings=findings,
             conflicting_evidence=conflicts,
