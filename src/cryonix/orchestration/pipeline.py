@@ -16,6 +16,7 @@ from cryonix.agents.evidence import EvidenceAgent
 from cryonix.agents.verifier import VerificationAgent
 from cryonix.agents.reporter import ReportAgent
 from cryonix.storage.run_store import RunStore
+from cryonix.observability.logger import TerminalLogger
 
 
 class ResearchOrchestrator:
@@ -51,6 +52,7 @@ class ResearchOrchestrator:
         mode: str | None = None,
         depth: str | None = None,
         on_step: Callable[[str, str], None] | None = None,
+        verbose: bool = True,
     ) -> RunContext:
         """Execute the 5-step bounded research loop end-to-end."""
         effective_mode = mode or self.settings.cryonix_mode
@@ -58,6 +60,11 @@ class ResearchOrchestrator:
         llm = self._resolve_llm_provider(effective_mode)
 
         run_id = f"run_{datetime.now(timezone.utc).strftime('%Y%m%d_%H%M%S')}_{uuid.uuid4().hex[:6]}"
+        run_dir = self.settings.runs_dir / run_id
+        logger = TerminalLogger(run_id=run_id, log_file=run_dir / "execution.log", verbose=verbose)
+        logger.log_event("Init", f"Starting research run [mode={effective_mode}, depth={effective_depth}]")
+        logger.log_event("Init", f"Question: \"{question}\"")
+
         ctx = RunContext(
             run_id=run_id,
             research_question=question,
@@ -124,6 +131,7 @@ class ResearchOrchestrator:
                 on_step("planning", "started")
             plan = await planner.plan(question, max_subquestions=self.settings.max_subquestions)
             ctx.plan = plan
+            logger.log_subquestions(plan.subquestions)
             if on_step:
                 on_step("planning", "completed")
 
@@ -135,6 +143,7 @@ class ResearchOrchestrator:
             for subq in plan.subquestions:
                 sub_sources = await researcher.research_subquestion(subq, existing_urls, limit=2)
                 ctx.sources.extend(sub_sources)
+                logger.log_sources_found(subq.id, sub_sources)
             if on_step:
                 on_step("researching", "completed")
 
@@ -147,6 +156,7 @@ class ResearchOrchestrator:
                 ev_list, cl_list = await evidence_agent.extract(sub_sources or ctx.sources[:2], subq.id)
                 ctx.evidence.extend(ev_list)
                 ctx.claims.extend(cl_list)
+                logger.log_evidence_extracted(subq.id, len(ev_list), len(cl_list))
             if on_step:
                 on_step("evidence_extraction", "completed")
 
@@ -167,6 +177,9 @@ class ResearchOrchestrator:
                 on_step("verification", "started")
             verifications = await verifier.verify(ctx.claims, ctx.evidence)
             ctx.verifications.extend(verifications)
+            cl_map = {c.claim_id: c.statement for c in ctx.claims}
+            for v in verifications:
+                logger.log_verification_result(v.claim_id, cl_map.get(v.claim_id, ""), v.status, v.reason)
             if on_step:
                 on_step("verification", "completed")
 
@@ -184,6 +197,7 @@ class ResearchOrchestrator:
             )
             ctx.report = report
             ctx.status = "completed"
+            logger.log_event("Reporter", f"Synthesized report with {len(report.findings)} findings & citations")
             if on_step:
                 on_step("report_generation", "completed")
 
@@ -195,5 +209,7 @@ class ResearchOrchestrator:
             ctx.updated_at = datetime.now(timezone.utc)
             ctx.budget_summary = budget.get_summary()
             self.run_store.save_run(ctx)
+            logger.log_budget_summary(ctx.budget_summary)
+            logger.log_event("Storage", f"All artifacts saved to {run_dir}")
 
         return ctx
