@@ -1,4 +1,4 @@
-# Cryonix Architecture Guide
+# Kryonix Architecture Guide
 
 ## Phase 1 Research Flow
 

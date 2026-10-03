@@ -1,10 +1,10 @@
 import pytest
 from pydantic import ValidationError
-from cryonix.domain.models.source import Source
-from cryonix.domain.models.evidence import Evidence
-from cryonix.domain.models.claim import Claim
-from cryonix.domain.models.verification import VerificationResult
-from cryonix.domain.models.plan import ResearchPlan, SubQuestion
+from kryonix.domain.models.source import Source
+from kryonix.domain.models.evidence import Evidence
+from kryonix.domain.models.claim import Claim
+from kryonix.domain.models.verification import VerificationResult
+from kryonix.domain.models.plan import ResearchPlan, SubQuestion
 
 
 def test_source_model_validation():

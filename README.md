@@ -1,14 +1,14 @@
-# Cryonix 🧊
+# Kryonix 🧊
 ## Open-Source Multi-Agent Deep Research & Fact-Verification Engine (Phase 1)
 
-Cryonix is an open-source multi-agent research engine that decomposes open-ended questions into bounded research plans, gathers public evidence, extracts verifiable claims, cross-checks claims against evidentiary snippets, and generates structured, cited reports with explicit uncertainty indicators.
+Kryonix is an open-source multi-agent research engine that decomposes open-ended questions into bounded research plans, gathers public evidence, extracts verifiable claims, cross-checks claims against evidentiary snippets, and generates structured, cited reports with explicit uncertainty indicators.
 
 ---
 
 ## 🏛️ Core Principles (Phase 1)
 
 1. **Evidence-First Architecture:** LLMs are orchestrators, summarizers, and interpreters—not ungrounded sources of truth. Every factual statement must cite verifiable evidence.
-2. **Strict 3-Model Limit:** Cryonix achieves multi-agent decomposition across 5 logical roles using only 3 models (Planner/Reporter, Fast Researcher/Extractor, and Independent Verifier).
+2. **Strict 3-Model Limit:** Kryonix achieves multi-agent decomposition across 5 logical roles using only 3 models (Planner/Reporter, Fast Researcher/Extractor, and Independent Verifier).
 3. **Bounded Autonomy & Central Budgets:** All operations pass through a thread-safe `BudgetManager`. Hard ceilings on tokens, requests, and wall-clock time prevent runaway spend.
 4. **Offline Mock-First Development:** Full test coverage and smoke testing run 100% offline with zero external tokens or network calls in `--mode mock`.
 
@@ -17,8 +17,8 @@ Cryonix is an open-source multi-agent research engine that decomposes open-ended
 ## 📂 Repository Structure
 
 ```text
-cryonix/
-├── CRYONIX_PHASE_1_PROJECT_SPEC.md   # Non-negotiable engineering source of truth
+kryonix/
+├── KRYONIX_PHASE_1_PROJECT_SPEC.md   # Non-negotiable engineering source of truth
 ├── README.md                          # Project documentation
 ├── pyproject.toml                     # Python package metadata and dependencies
 ├── .env.example                       # Reference environment configuration
@@ -28,7 +28,7 @@ cryonix/
 │   ├── architecture.md                # System and agent architecture
 │   └── development.md                 # Developer setup and testing guide
 │
-├── src/cryonix/
+├── src/kryonix/
 │   ├── api/                           # FastAPI server & health endpoints
 │   ├── config/                        # Pydantic Settings configuration
 │   ├── domain/models/                 # Normalized domain models (Source, Evidence, Claim, etc.)
@@ -37,7 +37,7 @@ cryonix/
 │   ├── providers/                     # LLM, Search, and Source Fetch protocols & mock adapters
 │   ├── budgets/                       # Centralized BudgetManager enforcing hard ceilings
 │   ├── storage/                       # Filesystem persistence for run artifacts
-│   └── cli.py                         # CLI entrypoint (`cryonix research ...`)
+│   └── cli.py                         # CLI entrypoint (`kryonix research ...`)
 │
 ├── tests/
 │   ├── unit/                          # Unit tests for domain models, budgets, and mock providers
@@ -55,7 +55,7 @@ cryonix/
 
 ```bash
 # Clone and enter directory
-cd /path/to/Cryonix
+cd /path/to/Kryonix
 
 # Create virtual environment
 python3 -m venv .venv
@@ -82,12 +82,12 @@ python scripts/smoke_test.py
 Run a deterministic, zero-token research run:
 
 ```bash
-python -m cryonix.cli research "What are the main differences between Approach X and Approach Y?" --mode mock
+python -m kryonix.cli research "What are the main differences between Approach X and Approach Y?" --mode mock
 ```
 
 Output:
 ```text
-Cryonix Research Engine [mode=mock, depth=standard]
+Kryonix Research Engine [mode=mock, depth=standard]
 Question: "What are the main differences between Approach X and Approach Y?"
 
 Planning ✓
@@ -110,7 +110,7 @@ runs/run_20261003_092311_ee0177/report.md
 ### 5. Start the API Server
 
 ```bash
-uvicorn cryonix.api.app:app --host 0.0.0.0 --port 8000
+uvicorn kryonix.api.app:app --host 0.0.0.0 --port 8000
 ```
 
 Check health:
@@ -132,8 +132,8 @@ Key environment settings:
 
 | Variable | Default | Description |
 |---|---|---|
-| `CRYONIX_MODE` | `mock` | `mock` (zero-token offline), `live`, or `hybrid` |
-| `CRYONIX_DEPTH` | `standard` | `fast`, `standard`, or `deep` |
+| `KRYONIX_MODE` | `mock` | `mock` (zero-token offline), `live`, or `hybrid` |
+| `KRYONIX_DEPTH` | `standard` | `fast`, `standard`, or `deep` |
 | `PLANNER_MODEL` | `deepseek-v4-reasoner` | Strong model for planning and report synthesis |
 | `RESEARCHER_MODEL` | `deepseek-v4-flash` | Fast model for retrieval and extraction |
 | `VERIFIER_MODEL` | `deepseek-v4-verifier` | Independent model for cross-verification |

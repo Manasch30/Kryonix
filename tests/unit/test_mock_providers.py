@@ -1,15 +1,15 @@
 import pytest
-from cryonix.providers.base import Message
-from cryonix.providers.llm.mock import MockLLMProvider
-from cryonix.providers.search.mock import MockSearchProvider
-from cryonix.providers.source.mock import MockSourceFetchProvider
+from kryonix.providers.base import Message
+from kryonix.providers.llm.mock import MockLLMProvider
+from kryonix.providers.search.mock import MockSearchProvider
+from kryonix.providers.source.mock import MockSourceFetchProvider
 
 
 @pytest.mark.asyncio
 async def test_mock_llm_planner_response():
     provider = MockLLMProvider()
     messages = [
-        Message(role="system", content="You are the Cryonix Planner Agent. Decompose into research plan."),
+        Message(role="system", content="You are the Kryonix Planner Agent. Decompose into research plan."),
         Message(role="user", content="Research topic X"),
     ]
     resp = await provider.generate(messages, model="mock-model", max_tokens=1000)

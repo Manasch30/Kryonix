@@ -3,13 +3,13 @@ requires = ["setuptools>=61.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "cryonix"
+name = "kryonix"
 version = "0.1.0"
 description = "Open-Source Multi-Agent Deep Research & Fact-Verification Engine"
 readme = "README.md"
 requires-python = ">=3.11"
 authors = [
-    { name = "Cryonix Team" }
+    { name = "Kryonix Team" }
 ]
 license = { text = "MIT" }
 dependencies = [
@@ -28,7 +28,8 @@ dev = [
 ]
 
 [project.scripts]
-cryonix = "cryonix.cli:main"
+kryonix = "kryonix.cli:main"
+cryonix = "kryonix.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

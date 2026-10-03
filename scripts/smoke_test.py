@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Cryonix Milestone 1 Smoke Test Script (Section 64)."""
+"""Kryonix Milestone 1 Smoke Test Script (Section 64)."""
 import asyncio
 import sys
 from pathlib import Path
@@ -7,8 +7,8 @@ from pathlib import Path
 # Add src to sys.path
 sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
 
-from cryonix.config.settings import get_settings
-from cryonix.orchestration.pipeline import ResearchOrchestrator
+from kryonix.config.settings import get_settings
+from kryonix.orchestration.pipeline import ResearchOrchestrator
 
 
 async def run_smoke_test():

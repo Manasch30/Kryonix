@@ -1,16 +1,16 @@
 import pytest
-from cryonix.config.settings import CryonixSettings
-from cryonix.budgets.manager import BudgetManager
-from cryonix.providers.llm.mock import MockLLMProvider
-from cryonix.providers.search.mock import MockSearchProvider
-from cryonix.providers.source.mock import MockSourceFetchProvider
+from kryonix.config.settings import KryonixSettings
+from kryonix.budgets.manager import BudgetManager
+from kryonix.providers.llm.mock import MockLLMProvider
+from kryonix.providers.search.mock import MockSearchProvider
+from kryonix.providers.source.mock import MockSourceFetchProvider
 
 
 @pytest.fixture
 def mock_settings(tmp_path):
-    return CryonixSettings(
-        CRYONIX_MODE="mock",
-        CRYONIX_DEPTH="standard",
+    return KryonixSettings(
+        KRYONIX_MODE="mock",
+        KRYONIX_DEPTH="standard",
         RUNS_DIR=tmp_path / "runs",
         MAX_LLM_CALLS=10,
         MAX_SEARCH_CALLS=8,

@@ -1,4 +1,4 @@
-# Cryonix Development Guide
+# Kryonix Development Guide
 
 ## Testing
 
@@ -10,7 +10,7 @@ PYTHONPATH=src pytest -v
 
 ## Adding New Providers
 
-All providers adhere to the runtime checkable protocols in `src/cryonix/providers/base.py`:
+All providers adhere to the runtime checkable protocols in `src/kryonix/providers/base.py`:
 - `LLMProvider`
 - `SearchProvider`
 - `SourceFetchProvider`

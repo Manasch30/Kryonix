@@ -1,5 +1,5 @@
 import pytest
-from cryonix.budgets.manager import BudgetManager, BudgetExhaustedError
+from kryonix.budgets.manager import BudgetManager, BudgetExhaustedError
 
 
 @pytest.mark.asyncio

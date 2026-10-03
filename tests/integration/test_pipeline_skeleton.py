@@ -1,14 +1,14 @@
 import pytest
 from fastapi.testclient import TestClient
-from cryonix.config.settings import CryonixSettings
-from cryonix.orchestration.pipeline import ResearchOrchestrator
-from cryonix.api.app import app
+from kryonix.config.settings import KryonixSettings
+from kryonix.orchestration.pipeline import ResearchOrchestrator
+from kryonix.api.app import app
 
 
 @pytest.mark.asyncio
 async def test_orchestrator_mock_pipeline_run(tmp_path):
-    test_settings = CryonixSettings(
-        CRYONIX_MODE="mock",
+    test_settings = KryonixSettings(
+        KRYONIX_MODE="mock",
         RUNS_DIR=tmp_path / "runs",
         MAX_LLM_CALLS=15,
         MAX_SEARCH_CALLS=10,
