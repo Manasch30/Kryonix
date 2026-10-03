@@ -1,0 +1,337 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Kryonix — Multi-Agent Deep Research & Fact-Verification Engine</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <div class="app-layout">
+    <!-- Header -->
+    <header class="app-header">
+      <div class="brand">
+        <span class="brand-icon">🧊</span>
+        <div class="brand-text">
+          <h1>KRYONIX</h1>
+          <span class="tagline">Multi-Agent Deep Research & Fact-Verification Engine</span>
+        </div>
+      </div>
+
+      <div class="header-controls">
+        <div class="status-pill" id="system-status-pill">
+          <span class="status-dot"></span>
+          <span id="system-status-text">System Active</span>
+        </div>
+
+        <div class="run-selector-wrapper">
+          <label for="past-runs-select">Past Runs:</label>
+          <select id="past-runs-select">
+            <option value="">Loading runs...</option>
+          </select>
+        </div>
+      </div>
+    </header>
+
+    <main class="main-content">
+      <!-- Query Input & Controls Section -->
+      <section class="research-input-card">
+        <div class="card-header">
+          <h2>New Research & Verification Query</h2>
+          <div class="mode-toggles">
+            <label class="mode-badge active" id="mode-mock-label">
+              <input type="radio" name="research-mode" value="mock" checked>
+              <span>⚡ Mock (Offline 0-Token)</span>
+            </label>
+            <label class="mode-badge" id="mode-live-label">
+              <input type="radio" name="research-mode" value="live">
+              <span>🧠 Live (AgentRouter: deepseek-v4-flash)</span>
+            </label>
+          </div>
+        </div>
+
+        <div class="input-form">
+          <textarea 
+            id="query-input" 
+            rows="3" 
+            placeholder="Enter an open-ended research question (e.g., What are the main differences between PostgreSQL and MongoDB?)..."
+          ></textarea>
+
+          <div class="form-bottom">
+            <div class="presets-group">
+              <span class="presets-label">Quick Prompts:</span>
+              <button type="button" class="preset-btn" data-query="What are the main differences between PostgreSQL and MongoDB?">PostgreSQL vs MongoDB</button>
+              <button type="button" class="preset-btn" data-query="What are the empirical trade-offs of bounded task scheduling in multi-agent research engines?">Bounded Scheduling Trade-offs</button>
+              <button type="button" class="preset-btn" data-query="What does empirical research show about network partition recovery in distributed systems?">Network Partition Fault Tolerance</button>
+            </div>
+
+            <div class="action-group">
+              <select id="depth-select" class="depth-dropdown">
+                <option value="standard">Standard Depth (Bounded)</option>
+                <option value="fast">Fast (Rapid Scan)</option>
+                <option value="deep">Deep (Comprehensive)</option>
+              </select>
+              <button id="btn-start-research" class="btn-primary">
+                <span class="btn-text">Execute Multi-Agent Research</span>
+                <span class="btn-spinner"></span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Multi-Agent Pipeline Stepper -->
+      <section class="pipeline-section">
+        <div class="pipeline-header">
+          <h3>5-Stage Multi-Agent Orchestration</h3>
+          <span class="run-id-badge" id="active-run-id">No active run selected</span>
+        </div>
+
+        <div class="agents-grid">
+          <!-- 1. Planner -->
+          <div class="agent-card" id="agent-card-planner">
+            <div class="agent-header">
+              <span class="agent-icon">🧭</span>
+              <div class="agent-titles">
+                <span class="agent-role">Planner Agent</span>
+                <span class="agent-model">deepseek-v4-flash</span>
+              </div>
+              <span class="agent-status-badge" id="status-badge-planner">idle</span>
+            </div>
+            <p class="agent-desc">Decomposes open-ended questions into 3–5 bounded subquestions & search strategies.</p>
+            <div class="agent-metrics" id="agent-metric-planner">0 subquestions</div>
+          </div>
+
+          <!-- 2. Researcher -->
+          <div class="agent-card" id="agent-card-researcher">
+            <div class="agent-header">
+              <span class="agent-icon">🔍</span>
+              <div class="agent-titles">
+                <span class="agent-role">Research Agent</span>
+                <span class="agent-model">Public Search + HTTP</span>
+              </div>
+              <span class="agent-status-badge" id="status-badge-researcher">idle</span>
+            </div>
+            <p class="agent-desc">Dispatches search queries, canonicalizes URLs, and retrieves normalized source documents.</p>
+            <div class="agent-metrics" id="agent-metric-researcher">0 sources found</div>
+          </div>
+
+          <!-- 3. Evidence Extractor -->
+          <div class="agent-card" id="agent-card-evidence">
+            <div class="agent-header">
+              <span class="agent-icon">📑</span>
+              <div class="agent-titles">
+                <span class="agent-role">Evidence Agent</span>
+                <span class="agent-model">deepseek-v4-flash</span>
+              </div>
+              <span class="agent-status-badge" id="status-badge-evidence">idle</span>
+            </div>
+            <p class="agent-desc">Extracts verifiable snippet quotes with location references and atomic claims.</p>
+            <div class="agent-metrics" id="agent-metric-evidence">0 snippets & 0 claims</div>
+          </div>
+
+          <!-- 4. Verifier -->
+          <div class="agent-card" id="agent-card-verifier">
+            <div class="agent-header">
+              <span class="agent-icon">⚖️</span>
+              <div class="agent-titles">
+                <span class="agent-role">Verification Agent</span>
+                <span class="agent-model">Independent Verifier</span>
+              </div>
+              <span class="agent-status-badge" id="status-badge-verifier">idle</span>
+            </div>
+            <p class="agent-desc">Cross-checks claims against evidence: supported, contradicted, mixed, or insufficient.</p>
+            <div class="agent-metrics" id="agent-metric-verifier">0 verified</div>
+          </div>
+
+          <!-- 5. Reporter -->
+          <div class="agent-card" id="agent-card-reporter">
+            <div class="agent-header">
+              <span class="agent-icon">📝</span>
+              <div class="agent-titles">
+                <span class="agent-role">Report Agent</span>
+                <span class="agent-model">deepseek-v4-flash</span>
+              </div>
+              <span class="agent-status-badge" id="status-badge-reporter">idle</span>
+            </div>
+            <p class="agent-desc">Synthesizes findings, uncertainty language, and citations into an auditable report.</p>
+            <div class="agent-metrics" id="agent-metric-reporter">Ready</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Detailed Results Tabs -->
+      <section class="results-section">
+        <div class="tabs-nav">
+          <button class="tab-btn active" data-tab="tab-verification">
+            <span>⚖️ Fact-Verification Matrix</span>
+            <span class="tab-count" id="count-verifications">0</span>
+          </button>
+          <button class="tab-btn" data-tab="tab-lab">
+            <span>🧪 Claim Verification Lab</span>
+            <span class="tab-badge">Interactive</span>
+          </button>
+          <button class="tab-btn" data-tab="tab-report">
+            <span>📄 Synthesized Report</span>
+          </button>
+          <button class="tab-btn" data-tab="tab-sources">
+            <span>🔍 Sources & Evidence</span>
+            <span class="tab-count" id="count-sources">0</span>
+          </button>
+          <button class="tab-btn" data-tab="tab-telemetry">
+            <span>🖥️ Terminal Logs & Telemetry</span>
+          </button>
+        </div>
+
+        <div class="tab-content-container">
+          <!-- TAB 1: Fact Verification Matrix -->
+          <div class="tab-pane active" id="tab-verification">
+            <div class="matrix-overview">
+              <div class="matrix-stat-card stat-supported">
+                <span class="stat-number" id="stat-supported-count">0</span>
+                <span class="stat-label">Supported Claims</span>
+              </div>
+              <div class="matrix-stat-card stat-insufficient">
+                <span class="stat-number" id="stat-insufficient-count">0</span>
+                <span class="stat-label">Insufficient / Unverified</span>
+              </div>
+              <div class="matrix-stat-card stat-mixed">
+                <span class="stat-number" id="stat-mixed-count">0</span>
+                <span class="stat-label">Mixed / Divergent</span>
+              </div>
+              <div class="matrix-stat-card stat-contradicted">
+                <span class="stat-number" id="stat-contradicted-count">0</span>
+                <span class="stat-label">Contradicted</span>
+              </div>
+            </div>
+
+            <div class="claims-list" id="claims-verification-container">
+              <div class="empty-state">No research run selected. Run a query or choose a past run above.</div>
+            </div>
+          </div>
+
+          <!-- TAB 2: Interactive Claim Verification Lab -->
+          <div class="tab-pane" id="tab-lab">
+            <div class="lab-container">
+              <div class="lab-intro">
+                <h4>🧪 Test the Fact-Verification Engine Directly</h4>
+                <p>Provide any factual assertion and an evidentiary snippet. The Kryonix Verification Agent will cross-examine the text, evaluate whether the statement is substantiated, and detect missing or ungrounded qualifications.</p>
+              </div>
+
+              <div class="lab-inputs">
+                <div class="input-block">
+                  <label for="lab-claim-input"><strong>Factual Assertion / Claim to Verify:</strong></label>
+                  <textarea id="lab-claim-input" rows="2" placeholder="e.g. Approach X achieved 40% memory reduction compared to recursive baselines."></textarea>
+                </div>
+
+                <div class="input-block">
+                  <label for="lab-evidence-input"><strong>Grounding Source Evidence / Passage:</strong></label>
+                  <textarea id="lab-evidence-input" rows="3" placeholder="e.g. In simulated benchmarks, memory utilization dropped by 40% when recursion was removed. However, no specific approach name was cited in the benchmark report."></textarea>
+                </div>
+
+                <div class="lab-actions">
+                  <div class="lab-mode-picker">
+                    <label><input type="radio" name="lab-mode" value="mock" checked> Mock Engine</label>
+                    <label><input type="radio" name="lab-mode" value="live"> Live AgentRouter</label>
+                  </div>
+                  <button id="btn-test-verification" class="btn-primary">
+                    <span>Evaluate Claim Against Evidence ⚖️</span>
+                  </button>
+                </div>
+              </div>
+
+              <!-- Lab Verdict Result Card -->
+              <div id="lab-verdict-card" class="lab-verdict-card hidden">
+                <div class="verdict-header">
+                  <span class="verdict-title">Verification Verdict</span>
+                  <span id="lab-verdict-badge" class="badge-verdict">SUPPORTED</span>
+                </div>
+                <div class="verdict-body">
+                  <div class="verdict-field">
+                    <span class="field-label">Evaluated Statement:</span>
+                    <p id="lab-statement-text" class="field-value"></p>
+                  </div>
+                  <div class="verdict-field">
+                    <span class="field-label">Agent Reasoning:</span>
+                    <p id="lab-reasoning-text" class="field-value reasoning-box"></p>
+                  </div>
+                  <div class="verdict-field">
+                    <span class="field-label">Limitations Detected:</span>
+                    <ul id="lab-limitations-list" class="limitations-list"></ul>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- TAB 3: Synthesized Report -->
+          <div class="tab-pane" id="tab-report">
+            <div class="report-toolbar">
+              <button class="btn-secondary" id="btn-copy-report">Copy Markdown</button>
+              <button class="btn-secondary" id="btn-download-report">Download Report.md</button>
+            </div>
+            <div class="report-rendered-view" id="report-rendered-container">
+              <div class="empty-state">No report generated yet.</div>
+            </div>
+          </div>
+
+          <!-- TAB 4: Sources & Evidence -->
+          <div class="tab-pane" id="tab-sources">
+            <div class="sources-evidence-grid">
+              <div class="column-sources">
+                <h4>Normalized Public Sources</h4>
+                <div id="sources-list-container" class="sources-list"></div>
+              </div>
+              <div class="column-evidence">
+                <h4>Extracted Evidence Snippets</h4>
+                <div id="evidence-list-container" class="evidence-list"></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- TAB 5: Telemetry & Terminal Logs -->
+          <div class="tab-pane" id="tab-telemetry">
+            <div class="telemetry-grid">
+              <div class="telemetry-stat">
+                <span class="tel-label">Tokens Input</span>
+                <span class="tel-value" id="tel-tokens-in">0</span>
+              </div>
+              <div class="telemetry-stat">
+                <span class="tel-label">Tokens Output</span>
+                <span class="tel-value" id="tel-tokens-out">0</span>
+              </div>
+              <div class="telemetry-stat">
+                <span class="tel-label">LLM Calls</span>
+                <span class="tel-value" id="tel-llm-calls">0 / 15</span>
+              </div>
+              <div class="telemetry-stat">
+                <span class="tel-label">Search Queries</span>
+                <span class="tel-value" id="tel-search-calls">0 / 12</span>
+              </div>
+              <div class="telemetry-stat">
+                <span class="tel-label">Wall-Clock Duration</span>
+                <span class="tel-value" id="tel-duration">0.0s</span>
+              </div>
+            </div>
+
+            <div class="terminal-log-viewer">
+              <div class="terminal-header">
+                <span class="terminal-dot red"></span>
+                <span class="terminal-dot yellow"></span>
+                <span class="terminal-dot green"></span>
+                <span class="terminal-title">Kryonix Agent Terminal Stream (execution.log)</span>
+              </div>
+              <pre class="terminal-body" id="terminal-log-body">Awaiting execution logs...</pre>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
