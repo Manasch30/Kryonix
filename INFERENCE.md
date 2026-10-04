@@ -27,7 +27,70 @@ Modern LLM-based autonomous agents predominantly suffer from four fatal failure 
 
 ---
 
-## 2. High-Level Architecture & Pipeline Flow
+
+---
+
+## 2. The Layman's Guide: How to Explain Kryonix to Anyone
+
+> *"If you can't explain it simply, you don't understand it well enough."*  
+> Use this section whenever you need to pitch, demonstrate, or explain Kryonix to non-technical stakeholders, friends, investors, or collaborators.
+
+---
+
+### 2.1 The Big Analogy: The Specialized Investigative Newsroom
+Imagine you want to know the absolute truth about a medical question—like *"Does Creatine improve brain health?"*
+
+* **The Old Way (A Standard Chatbot / Single AI):**  
+  It is like asking an overconfident intern in an elevator. They speak quickly, sound convincing, and summarize whatever vague fragments they remember off the top of their head. If they do not know the details, they accidentally invent plausible-sounding facts, fake studies, and fake doctor names (**hallucination**). You have no way of knowing what is real and what is made up.
+
+* **The Kryonix Way (A Multi-Agent Assembly Line):**  
+  Instead of one overwhelmed intern, Kryonix hires a **team of 5 disciplined specialists** working like a high-stakes investigative newsroom or legal defense team. No single specialist is allowed to do everything alone:
+
+```
+┌─────────────────┐       ┌─────────────────┐       ┌─────────────────┐       ┌─────────────────┐       ┌─────────────────┐
+│ 1. The Editor   │ ───>  │ 2. Investigator │ ───>  │ 3. The Clerk    │ ───>  │ 4. The Judge    │ ───>  │ 5. The Writer   │
+│ (PlannerAgent)  │       │ (ResearchAgent) │       │ (EvidenceAgent) │       │ (VerifierAgent) │       │ (ReportAgent)   │
+│ Splits question │       │ Scours the live │       │ Cuts out exact  │       │ Coldly checks   │       │ Writes cited    │
+│ into sub-goals  │       │ internet & docs │       │ verbatim quotes │       │ claims vs quotes│       │ final report    │
+└─────────────────┘       └─────────────────┘       └─────────────────┘       └─────────────────┘       └─────────────────┘
+```
+
+1. **The Lead Editor (`PlannerAgent`):**  
+   Takes the big, messy prompt and says: *"We cannot just search randomly. We need 4 specific angles: biology/mechanism, human clinical trials, safety/dosing, and study flaws."*
+2. **The Field Investigator (`ResearchAgent`):**  
+   Does not write the report. Its only job is to go to the live web (PubMed, ScienceDirect, clinical trials) and bring back real, reputable primary documents.
+3. **The Legal Clerk (`EvidenceAgent`):**  
+   Reads the retrieved documents with a highlighter. It extracts **exact, word-for-word quotes** and lists the factual claims made by those authors.
+4. **The Unbiased Judge (`VerificationAgent`):**  
+   This is Kryonix's secret weapon. The Judge is put in a soundproof room with **zero internet access and zero background assumptions**. It is given only the claim and the exact quote, and asked: *"Does this quote strictly prove this claim? Yes, No, Conflicted, or Not Enough Data?"* If an article only studied mice, the Judge refuses to let a claim say it cures humans.
+5. **The Senior Journalist (`ReportAgent`):**  
+   Takes only the claims approved by the Judge and weaves them into a clear, professional report with numbered citation receipts for every single sentence.
+
+---
+
+### 2.2 Key Terms & Jargon Translated to Plain English
+
+| Technical Term | Plain English Meaning | Why It Matters in Kryonix |
+|---|---|---|
+| **Autonomous Agent** | A specialized software worker that has a specific job description, can use tools (like a browser), and makes decisions to accomplish a goal. | We do not just send prompts to an LLM; we give agents defined roles and strict limits. |
+| **Multi-Agent System** | A team of different AI agents collaborating on an assembly line. | Prevents one AI from getting confused, overwhelmed, or biased. |
+| **Orchestration** | The conductor of the orchestra. It passes data from Agent 1 to Agent 2, logs every action, and ensures nobody speaks out of turn. | Managed by `ResearchOrchestrator` to ensure runs are predictable, orderly, and reproducible. |
+| **Decomposition** | Breaking a massive, ambiguous question into 3 to 5 bite-sized, specific sub-questions. | Prevents broad, shallow searches and ensures thorough coverage of all angles (clinical, safety, mechanisms). |
+| **Hallucination** | When an AI model sounds 100% confident but completely invents facts, numbers, or citations out of thin air. | Kryonix prevents this by forbidding the Writer from mentioning any fact that was not verified against an exact quote. |
+| **Provenance (Source Provenance)** | The paper trail or "birth certificate" of every fact (the exact URL, publication, title, and timestamp). | Every statement has a verifiable digital receipt (`[src_...][claim_...]`). You can click the link and verify it yourself. |
+| **Grounding** | Tying an AI's answers directly to external, factual text in front of it rather than its internal memory. | Keeps the AI tethered to reality. |
+| **Epistemic Truth Values** | The 4-tier grading scale Kryonix uses instead of simple "True or False": `supported`, `contradicted`, `mixed`, or `insufficient`. | Science is rarely black and white. If a study had only 10 patients, it is not "False"—it is `insufficient`! |
+| **Token Budget & Ceilings** | Setting a hard spending and time limit on how many AI calls and web searches a run can use. | Prevents runaway agent loops that take forever or drain thousands of dollars in API credits. |
+| **Dual Engine (Live vs Mock)** | *Live Mode* searches the real internet and uses live LLM reasoning; *Mock Mode* runs on pre-set practice data for instant 0-cost testing. | Lets developers test code in 0.18 seconds without wasting money, while giving users real-time live web research. |
+
+---
+
+### 2.3 The 30-Second Elevator Pitch
+> *"Kryonix is an autonomous research engine that works like a digital newsroom with a built-in court of law. Instead of a single AI guessing an answer and hallucinating citations, Kryonix deploys a team of specialized AI agents: one plans the strategy, one gathers real scientific papers, one cuts out exact quotes, an isolated judge cross-examines the evidence, and a reporter writes a comprehensive synthesis. Every single claim is mathematically grounded with a verifiable receipt, eliminating AI hallucinations once and for all."*
+
+---
+
+## 3. High-Level Architecture & Pipeline Flow
 
 The Kryonix engine follows an asynchronous, event-driven pipeline orchestrated by the `ResearchOrchestrator`. Below is the complete system data flow:
 
@@ -74,7 +137,7 @@ flowchart TD
 
 ---
 
-## 3. Complete Technology Stack & Component Inventory
+## 4. Complete Technology Stack & Component Inventory
 
 | Layer | Technology | Version | Purpose & Architectural Rationale |
 |---|---|---|---|
@@ -93,7 +156,7 @@ flowchart TD
 
 ---
 
-## 4. The 5-Stage Agent Orchestration Pipeline
+## 5. The 5-Stage Agent Orchestration Pipeline
 
 Every research run executes a strictly bounded sequence of five specialized agents. Each agent inherits from `BaseAgent`, enforcing strict pre-execution budget reservations and post-execution token telemetry.
 
@@ -208,7 +271,7 @@ Every research run executes a strictly bounded sequence of five specialized agen
 
 ---
 
-## 5. Budget Management & Circuit Breakers
+## 6. Budget Management & Circuit Breakers
 
 Kryonix incorporates a central, concurrency-safe `BudgetManager` (Section 10 & 39) that acts as an active circuit breaker across all system operations:
 
@@ -237,7 +300,7 @@ class BudgetManager:
 
 ---
 
-## 6. The Dual-Engine Paradigm: Live vs. Mock Resolution
+## 7. The Dual-Engine Paradigm: Live vs. Mock Resolution
 
 A key engineering breakthrough in Kryonix is its dual-engine architecture, which cleanly separates deterministic testing from live autonomous research.
 
@@ -288,7 +351,7 @@ def _resolve_providers(self, mode: str):
 
 ---
 
-## 7. Robust JSON Parsing with Reasoning Models
+## 8. Robust JSON Parsing with Reasoning Models
 
 Reasoning models like `deepseek-v4-flash` generate long chain-of-thought blocks enclosed in `<think>...</think>` tags prior to returning structured output. In traditional parsers, this causes immediate `JSONDecodeError` exceptions or token truncation.
 
@@ -301,7 +364,7 @@ Kryonix implements a custom, four-tier resilient parser inside `BaseAgent.parse_
 
 ---
 
-## 8. Web API Specification & Endpoints
+## 9. Web API Specification & Endpoints
 
 The API is served via FastAPI with CORS and static file mounting:
 
@@ -352,7 +415,7 @@ Interactive Claim Verification Lab endpoint allowing users to test fact-checking
 
 ---
 
-## 9. Real-World Case Study: Creatine & Brain Health
+## 10. Real-World Case Study: Creatine & Brain Health
 
 To prove end-to-end correctness, the Kryonix pipeline was executed on the live internet using the research question:
 > **"Creatine supplementation and brain health"**
@@ -373,7 +436,7 @@ The pipeline successfully searched, fetched, and parsed 10 peer-reviewed sources
 
 ---
 
-## 10. Codebase Structure & File Mapping
+## 11. Codebase Structure & File Mapping
 
 ```
 /home/manas/Documents/Cryonix/
@@ -451,7 +514,7 @@ The pipeline successfully searched, fetched, and parsed 10 peer-reviewed sources
 
 ---
 
-## 11. Operational Verification & Getting Started
+## 12. Operational Verification & Getting Started
 
 ### 11.1 Quick Launch
 To run the full stack (API + Web Frontend) with a single command:
@@ -478,7 +541,7 @@ PYTHONPATH=src .venv/bin/pytest tests/ -v
 
 ---
 
-## 12. Conclusion & Architectural Significance
+## 13. Conclusion & Architectural Significance
 
 Kryonix represents a fundamental shift in autonomous research architecture:
 1. **Deterministic Guarantees:** By bounding every dimension of execution through the `BudgetManager`, it eliminates runaway agent loops and cost spikes.
