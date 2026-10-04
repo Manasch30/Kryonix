@@ -35,8 +35,8 @@ class ReportAgent(BaseAgent):
             "## Conflicting Evidence\n"
             "## Limitations\n"
             "## Sources\n"
-            "Ensure all factual statements include bracketed source/evidence citations e.g. [src_..., ev_...]. "
-            "Do NOT include conversational meta-text or raw thinking tags."
+            "Ensure all factual statements include bracketed source/evidence citations e.g. [src_..., claim_...]. "
+            "Do NOT include conversational meta-text, planning notes, or raw thinking."
         )
         user_prompt = (
             f"Generate report for question: '{question}'\n"
@@ -47,10 +47,17 @@ class ReportAgent(BaseAgent):
 
         raw_markdown = await self.call_llm(system_prompt, user_prompt, max_tokens=4000)
 
-        # Strip any thinking tags from the report
+        # Strip any thinking tags
         markdown = re.sub(r"<think>.*?</think>", "", raw_markdown, flags=re.DOTALL).strip()
         if not markdown:
             markdown = raw_markdown.strip()
+
+        # If model outputted chain-of-thought before the main title, slice from the main markdown header
+        header_idx = markdown.find("# Research Report:")
+        if header_idx != -1:
+            markdown = markdown[header_idx:].strip()
+        elif markdown.find("# ") != -1:
+            markdown = markdown[markdown.find("# "):].strip()
 
         findings = [
             Finding(
@@ -60,7 +67,7 @@ class ReportAgent(BaseAgent):
                 claim_ids=[c.claim_id],
                 status=c.verification_status,
             )
-            for i, c in enumerate(claims[:4])
+            for i, c in enumerate(claims[:5])
         ]
 
         conflicts = [
@@ -69,7 +76,7 @@ class ReportAgent(BaseAgent):
         ]
 
         limitations = [
-            "Evidence gathered reflects publicly accessible peer-reviewed indexes and articles.",
+            "Evidence gathered reflects publicly accessible technical documentation, benchmarks, and articles.",
             "Verification status is bounded to explicit textual support extracted from retrieved sources.",
         ]
 
