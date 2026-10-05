@@ -39,3 +39,9 @@ runs/*
 .pytest_cache/
 .coverage
 htmlcov/
+
+# Private project docs & spec files
+INFERENCE.md
+KRYONIX_PHASE_1_PROJECT_SPEC.md
+CRYONIX_PHASE_1_PROJECT_SPEC.md
+*PROJECT_SPEC*.md
