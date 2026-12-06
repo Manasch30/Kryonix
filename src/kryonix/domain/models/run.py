@@ -26,7 +26,7 @@ class RunContext(BaseModel):
     run_id: str
     research_question: str
     mode: Literal["mock", "live", "hybrid"] = Field(default="mock")
-    depth: Literal["fast", "standard", "deep"] = Field(default="standard")
+    depth: Literal["economic", "fast", "standard", "deep"] = Field(default="standard")
     status: RunStatus = Field(default="pending")
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     updated_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
@@ -38,4 +38,5 @@ class RunContext(BaseModel):
     claims: list[Claim] = Field(default_factory=list)
     verifications: list[VerificationResult] = Field(default_factory=list)
     report: ResearchReport | None = None
+    provenance_graph: dict = Field(default_factory=dict)
     budget_summary: dict = Field(default_factory=dict)

@@ -1,0 +1,98 @@
+from kryonix.domain.models.claim import Claim
+from kryonix.domain.models.evidence import Evidence
+from kryonix.domain.models.source import Source
+from kryonix.domain.models.verification import VerificationResult
+from kryonix.domain.services.provenance import build_provenance_graph, check_quote_grounding
+
+
+def test_quote_grounding_verbatim_and_ungrounded():
+    src = Source(
+        source_id="src_1",
+        url="https://pmc.ncbi.nlm.nih.gov/articles/PMC12345/",
+        canonical_url="https://pmc.ncbi.nlm.nih.gov/articles/PMC12345/",
+        title="Lumbar Trial",
+        source_type="paper",
+        full_content="Results: Lumbar stabilization exercise reduced ODI pain scores by 42% after 8 weeks.",
+    )
+    status_ok, score_ok = check_quote_grounding(
+        "Lumbar stabilization exercise reduced ODI pain scores by 42% after 8 weeks.",
+        src,
+    )
+    assert status_ok == "verbatim"
+    assert score_ok == 1.0
+
+    status_bad, score_bad = check_quote_grounding(
+        "Completely fabricated quote about quantum teleportation.",
+        src,
+    )
+    assert status_bad == "ungrounded"
+    assert score_bad < 0.5
+
+
+def test_provenance_graph_and_support_score_ranking():
+    s1 = Source(
+        source_id="src_a",
+        url="https://pmc.ncbi.nlm.nih.gov/articles/PMC111/",
+        canonical_url="https://pmc.ncbi.nlm.nih.gov/articles/PMC111/",
+        title="Paper A",
+        source_type="paper",
+        full_content="Patients showed 35% pain reduction after stabilization training.",
+    )
+    s2 = Source(
+        source_id="src_b",
+        url="https://pmc.ncbi.nlm.nih.gov/articles/PMC222/",
+        canonical_url="https://pmc.ncbi.nlm.nih.gov/articles/PMC222/",
+        title="Paper B",
+        source_type="paper",
+        full_content="Independent RCT confirmed 35% pain reduction after stabilization training.",
+    )
+    ev1 = Evidence(
+        evidence_id="ev_001",
+        source_id="src_a",
+        quote="Patients showed 35% pain reduction after stabilization training.",
+        subquestion_id="sq-1",
+        supports_claims=["claim_001"],
+    )
+    ev2 = Evidence(
+        evidence_id="ev_002",
+        source_id="src_b",
+        quote="Independent RCT confirmed 35% pain reduction after stabilization training.",
+        subquestion_id="sq-1",
+        supports_claims=["claim_001"],
+    )
+    ev3 = Evidence(
+        evidence_id="ev_003",
+        source_id="src_a",
+        quote="Fabricated ungrounded statement not present anywhere in source.",
+        subquestion_id="sq-2",
+        supports_claims=["claim_002"],
+    )
+    c1 = Claim(
+        claim_id="claim_001",
+        statement="Stabilization training reduces pain by 35%.",
+        subquestion_id="sq-1",
+        source_ids=["src_a", "src_b"],
+        evidence_ids=["ev_001", "ev_002"],
+        verification_status="supported",
+    )
+    c2 = Claim(
+        claim_id="claim_002",
+        statement="Unverified assertion.",
+        subquestion_id="sq-2",
+        source_ids=["src_a"],
+        evidence_ids=["ev_003"],
+        verification_status="insufficient",
+    )
+    v1 = VerificationResult(claim_id="claim_001", status="supported", evidence_ids=["ev_001", "ev_002"], reason="Corroborated.")
+    v2 = VerificationResult(claim_id="claim_002", status="insufficient", evidence_ids=["ev_003"], reason="Missing.")
+
+    graph = build_provenance_graph([s1, s2], [ev1, ev2, ev3], [c1, c2], [v1, v2])
+
+    assert v1.support_score > 0.90  # 0.55 + 0.20 + 0.15 + 0.10 = 1.0
+    assert v2.support_score < 0.40
+    assert c1.confidence == v1.support_score
+    assert graph["metrics"]["corroboration_rate"] == 0.5
+    assert graph["metrics"]["total_sources"] == 2
+    assert graph["metrics"]["total_claims"] == 2
+    assert any(e["relation"] == "CONTAINS_QUOTE" for e in graph["edges"])
+    assert any(e["relation"] == "SUPPORTS" for e in graph["edges"])

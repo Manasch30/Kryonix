@@ -20,7 +20,7 @@ class KryonixSettings(BaseSettings):
         alias="KRYONIX_MODE",
         description="Execution mode: mock (zero-token offline), live, or hybrid",
     )
-    kryonix_depth: Literal["fast", "standard", "deep"] = Field(
+    kryonix_depth: Literal["economic", "fast", "standard", "deep"] = Field(
         default="standard",
         alias="KRYONIX_DEPTH",
         description="Research depth mode (Section 50)",

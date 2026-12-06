@@ -11,6 +11,7 @@ from kryonix.agents.verifier import VerificationAgent
 from kryonix.budgets.manager import BudgetManager
 from kryonix.config.settings import KryonixSettings, get_settings
 from kryonix.domain.models.run import RunContext
+from kryonix.domain.services.provenance import build_provenance_graph
 from kryonix.observability.logger import TerminalLogger
 from kryonix.providers.base import LLMProvider, SearchProvider, SourceFetchProvider
 from kryonix.providers.llm.agentrouter import AgentRouterProvider
@@ -20,6 +21,42 @@ from kryonix.providers.search.mock import MockSearchProvider
 from kryonix.providers.source.http import HttpSourceFetchProvider
 from kryonix.providers.source.mock import MockSourceFetchProvider
 from kryonix.storage.run_store import RunStore
+
+
+DEPTH_PROFILES: dict[str, dict[str, int | bool]] = {
+    "economic": {
+        "max_subquestions": 3,
+        "sources_per_subq": 2,
+        "extract_chars": 3500,
+        "max_claims": 5,
+        "use_bm25": True,
+        "batch_evidence": True,
+    },
+    "fast": {
+        "max_subquestions": 2,
+        "sources_per_subq": 1,
+        "extract_chars": 2500,
+        "max_claims": 4,
+        "use_bm25": False,
+        "batch_evidence": False,
+    },
+    "standard": {
+        "max_subquestions": 4,
+        "sources_per_subq": 2,
+        "extract_chars": 4500,
+        "max_claims": 6,
+        "use_bm25": True,
+        "batch_evidence": False,
+    },
+    "deep": {
+        "max_subquestions": 5,
+        "sources_per_subq": 2,
+        "extract_chars": 6000,
+        "max_claims": 10,
+        "use_bm25": True,
+        "batch_evidence": False,
+    },
+}
 
 
 class ResearchOrchestrator:
@@ -151,12 +188,20 @@ class ResearchOrchestrator:
             model_name=self.settings.planner_model,
         )
 
+        profile = DEPTH_PROFILES.get(effective_depth, DEPTH_PROFILES["standard"])
+        max_subq = min(int(profile["max_subquestions"]), self.settings.max_subquestions)
+        sources_per_subq = int(profile["sources_per_subq"])
+        extract_chars = int(profile["extract_chars"])
+        max_claims = int(profile["max_claims"])
+        use_bm25 = bool(profile["use_bm25"])
+        batch_evidence = bool(profile["batch_evidence"])
+
         try:
             # 1. Planning
             ctx.status = "planning"
             if on_step:
                 on_step("planning", "started")
-            plan = await planner.plan(question, max_subquestions=self.settings.max_subquestions)
+            plan = await planner.plan(question, max_subquestions=max_subq)
             ctx.plan = plan
             logger.log_subquestions(plan.subquestions)
             if on_step:
@@ -168,7 +213,7 @@ class ResearchOrchestrator:
                 on_step("researching", "started")
             existing_urls: set[str] = set()
             for subq in plan.subquestions:
-                sub_sources = await researcher.research_subquestion(subq, existing_urls, limit=2)
+                sub_sources = await researcher.research_subquestion(subq, existing_urls, limit=sources_per_subq)
                 ctx.sources.extend(sub_sources)
                 logger.log_sources_found(subq.id, sub_sources)
             if on_step:
@@ -178,25 +223,68 @@ class ResearchOrchestrator:
             ctx.status = "extracting"
             if on_step:
                 on_step("evidence_extraction", "started")
-            for subq in plan.subquestions:
-                sub_sources = [s for s in ctx.sources if s.subquestion_id == subq.id]
-                ev_list, cl_list = await evidence_agent.extract(sub_sources or ctx.sources[:2], subq.id)
-                ctx.evidence.extend(ev_list)
-                ctx.claims.extend(cl_list)
-                logger.log_evidence_extracted(subq.id, len(ev_list), len(cl_list))
+            if batch_evidence and ctx.sources:
+                # Economic mode: batch sources into 2 calls max to minimize reasoning-token overhead
+                mid = max(1, (len(ctx.sources) + 1) // 2)
+                batches = [ctx.sources[:mid], ctx.sources[mid:]] if len(ctx.sources) > 1 else [ctx.sources]
+                for idx, batch in enumerate(batches):
+                    if not batch:
+                        continue
+                    subq_label = plan.subquestions[min(idx, len(plan.subquestions) - 1)].id
+                    ev_list, cl_list = await evidence_agent.extract(
+                        batch,
+                        subq_label,
+                        query_hint=question,
+                        max_chars=extract_chars,
+                        use_bm25=use_bm25,
+                    )
+                    ctx.evidence.extend(ev_list)
+                    ctx.claims.extend(cl_list)
+                    logger.log_evidence_extracted(f"batch-{idx + 1}", len(ev_list), len(cl_list))
+            else:
+                for subq in plan.subquestions:
+                    sub_sources = [s for s in ctx.sources if s.subquestion_id == subq.id]
+                    hint = f"{subq.question} {' '.join(subq.search_strategy)}"
+                    ev_list, cl_list = await evidence_agent.extract(
+                        sub_sources or ctx.sources[:2],
+                        subq.id,
+                        query_hint=hint,
+                        max_chars=extract_chars,
+                        use_bm25=use_bm25,
+                    )
+                    ctx.evidence.extend(ev_list)
+                    ctx.claims.extend(cl_list)
+                    logger.log_evidence_extracted(subq.id, len(ev_list), len(cl_list))
             if on_step:
                 on_step("evidence_extraction", "completed")
+
+            # Assign globally unique evidence IDs across subquestions so links never collide
+            ev_id_remap: dict[tuple[str, str], str] = {}
+            for idx, ev in enumerate(ctx.evidence, start=1):
+                new_ev_id = f"ev_{idx:03d}"
+                ev_id_remap[(ev.subquestion_id, ev.evidence_id)] = new_ev_id
+                ev.evidence_id = new_ev_id
 
             # Deduplicate and normalize claims before verification
             unique_claims = []
             seen_statements = set()
+            claim_id_remap: dict[tuple[str, str], str] = {}
             for c in ctx.claims:
+                c.evidence_ids = [ev_id_remap.get((c.subquestion_id, eid), eid) for eid in c.evidence_ids]
                 stmt_key = c.statement.strip().lower()
                 if stmt_key and stmt_key not in seen_statements:
                     seen_statements.add(stmt_key)
-                    c.claim_id = f"claim_{len(unique_claims) + 1:03d}"
+                    new_cl_id = f"claim_{len(unique_claims) + 1:03d}"
+                    claim_id_remap[(c.subquestion_id, c.claim_id)] = new_cl_id
+                    c.claim_id = new_cl_id
                     unique_claims.append(c)
-            ctx.claims = unique_claims[:6]
+            for ev in ctx.evidence:
+                ev.supports_claims = [
+                    claim_id_remap[(ev.subquestion_id, cid)]
+                    for cid in ev.supports_claims
+                    if (ev.subquestion_id, cid) in claim_id_remap
+                ]
+            ctx.claims = unique_claims[:max_claims]
 
             # 4. Verification
             ctx.status = "verifying"
@@ -204,9 +292,16 @@ class ResearchOrchestrator:
                 on_step("verification", "started")
             verifications = await verifier.verify(ctx.claims, ctx.evidence)
             ctx.verifications.extend(verifications)
+            ctx.provenance_graph = build_provenance_graph(ctx.sources, ctx.evidence, ctx.claims, ctx.verifications)
             cl_map = {c.claim_id: c.statement for c in ctx.claims}
             for v in verifications:
                 logger.log_verification_result(v.claim_id, cl_map.get(v.claim_id, ""), v.status, v.reason)
+            g_metrics = ctx.provenance_graph.get("metrics", {})
+            logger.log_event(
+                "Verifier",
+                f"Provenance Graph: Quote Fidelity {int(g_metrics.get('quote_fidelity_rate', 0)*100)}% | "
+                f"Avg Support Score {int(g_metrics.get('avg_support_score', 0)*100)}%",
+            )
             if on_step:
                 on_step("verification", "completed")
 

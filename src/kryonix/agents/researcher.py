@@ -53,10 +53,10 @@ class ResearchAgent(BaseAgent):
                 src_id = f"src_{src_hash}"
 
                 text_content = fetched.text.strip()
-                if len(text_content) < 100:
+                if len(text_content) < 100 or (res.snippet and len(res.snippet) > len(text_content) and len(text_content) < 400):
                     text_content = f"Abstract & Summary: {res.snippet}" if res.snippet else text_content
-                # Cap content at 8,000 characters
-                text_content = text_content[:8000]
+                # Cap content at 30,000 characters to preserve Results & Discussion sections
+                text_content = text_content[:30000]
 
                 # Determine allowed SourceType
                 stype: SourceType = "paper" if ("arxiv" in res.url or "pubmed" in res.url or "pmc" in res.url) else (

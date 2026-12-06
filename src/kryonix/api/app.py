@@ -13,6 +13,9 @@ from kryonix.config.settings import get_settings
 from kryonix.orchestration.pipeline import ResearchOrchestrator
 from kryonix.domain.models.claim import Claim
 from kryonix.domain.models.evidence import Evidence
+from kryonix.domain.models.source import Source
+from kryonix.domain.models.verification import VerificationResult
+from kryonix.domain.services.provenance import build_provenance_graph
 from kryonix.agents.verifier import VerificationAgent
 from kryonix.budgets.manager import BudgetManager
 from kryonix.providers.llm.mock import MockLLMProvider
@@ -180,8 +183,24 @@ async def get_run_details(run_id: str):
     evidence = load_json("evidence.json") or []
     claims = load_json("claims.json") or []
     verifications = load_json("verification.json") or []
+    graph = load_json("graph.json")
     report_md = load_text("report.md") or ""
     execution_log = load_text("execution.log") or ""
+
+    # Compute provenance graph & deterministic support scores dynamically for older runs
+    if not graph and (sources or evidence or claims):
+        try:
+            src_objs = [Source(**s) for s in sources]
+            ev_objs = [Evidence(**e) for e in evidence]
+            cl_objs = [Claim(**c) for c in claims]
+            v_objs = [VerificationResult(**v) for v in verifications]
+            graph = build_provenance_graph(src_objs, ev_objs, cl_objs, v_objs)
+            sources = [s.model_dump(mode="json") for s in src_objs]
+            evidence = [e.model_dump(mode="json") for e in ev_objs]
+            claims = [c.model_dump(mode="json") for c in cl_objs]
+            verifications = [v.model_dump(mode="json") for v in v_objs]
+        except Exception:
+            graph = {"nodes": [], "edges": [], "metrics": {}}
 
     return {
         "run_id": run_id,
@@ -191,6 +210,7 @@ async def get_run_details(run_id: str):
         "evidence": evidence,
         "claims": claims,
         "verifications": verifications,
+        "graph": graph or {"nodes": [], "edges": [], "metrics": {}},
         "report_markdown": report_md,
         "execution_log": execution_log,
     }

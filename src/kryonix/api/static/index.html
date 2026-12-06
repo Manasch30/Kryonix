@@ -4,22 +4,30 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Kryonix — Multi-Agent Deep Research & Fact-Verification Engine</title>
+  <link rel="icon" type="image/svg+xml" href="/static/kryonix-logo.svg">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/static/style.css">
+  <link rel="stylesheet" href="/static/style.css?v=20261206f">
 </head>
 <body>
   <div class="app-layout">
     <!-- Header -->
     <header class="app-header">
       <div class="brand">
-        <span class="brand-icon">🧊</span>
+        <img src="/static/kryonix-logo.svg" alt="Kryonix Logo" class="brand-logo" width="44" height="44">
         <div class="brand-text">
           <h1>KRYONIX</h1>
           <span class="tagline">Multi-Agent Deep Research & Fact-Verification Engine</span>
         </div>
       </div>
+
+      <nav class="header-nav" aria-label="Primary sections">
+        <button type="button" class="nav-pill active" data-nav-target="workspace">Workspace</button>
+        <button type="button" class="nav-pill" data-nav-target="tab-report">Report</button>
+        <button type="button" class="nav-pill" data-nav-target="tab-graph">Provenance Graph</button>
+        <button type="button" class="nav-pill" data-nav-target="tab-guide">Guide &amp; Docs</button>
+      </nav>
 
       <div class="header-controls">
         <div class="status-pill" id="system-status-pill">
@@ -64,6 +72,7 @@
             <div class="action-group">
               <select id="depth-select" class="depth-dropdown">
                 <option value="standard">Standard Depth (Bounded)</option>
+                <option value="economic">Economic (Low Token / BM25)</option>
                 <option value="fast">Fast (Rapid Scan)</option>
                 <option value="deep">Deep (Comprehensive)</option>
               </select>
@@ -86,61 +95,95 @@
       </div>
 
       <!-- Agent Pipeline Architecture Visualization -->
-      <section class="pipeline-section">
+      <section class="pipeline-section" id="pipeline-section">
         <div class="section-title">
           <h3>5-Stage Agent Orchestration Pipeline</h3>
-          <span class="budget-badge" id="budget-ceiling-badge">Bounded Budget: 15 LLM / 12 Search</span>
+          <div class="pipeline-header-actions">
+            <span class="budget-badge" id="budget-ceiling-badge">Standard Profile: 4 Subq · ≤8 Sources · Hybrid BM25</span>
+            <button type="button" class="btn-ghost-sm" id="btn-toggle-pipeline" aria-expanded="true">Collapse</button>
+          </div>
         </div>
 
-        <div class="pipeline-steps">
+        <div class="pipeline-steps" aria-label="5-stage multi-agent flow diagram">
           <!-- Step 1: Planner -->
           <div class="pipeline-step-card" id="agent-card-planner">
-            <div class="step-num">1</div>
+            <div class="step-top">
+              <div class="step-num">1</div>
+              <span class="agent-status-badge badge-idle" id="status-planner">idle</span>
+            </div>
             <div class="step-info">
               <div class="step-name">PlannerAgent</div>
               <div class="step-role">Decomposes question into bounded subquestions</div>
             </div>
-            <span class="agent-status-badge badge-idle" id="status-planner">idle</span>
+            <div class="step-io">Out: <code>plan.json</code></div>
+          </div>
+
+          <div class="pipeline-connector" aria-hidden="true">
+            <svg viewBox="0 0 36 20" fill="none"><path d="M2 10H30M30 10L23 4M30 10L23 16" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
           </div>
 
           <!-- Step 2: Researcher -->
           <div class="pipeline-step-card" id="agent-card-researcher">
-            <div class="step-num">2</div>
+            <div class="step-top">
+              <div class="step-num">2</div>
+              <span class="agent-status-badge badge-idle" id="status-researcher">idle</span>
+            </div>
             <div class="step-info">
               <div class="step-name">ResearchAgent</div>
-              <div class="step-role">Web retrieval & canonical deduplication</div>
+              <div class="step-role">Web retrieval &amp; canonical deduplication</div>
             </div>
-            <span class="agent-status-badge badge-idle" id="status-researcher">idle</span>
+            <div class="step-io">Out: <code>sources.json</code></div>
+          </div>
+
+          <div class="pipeline-connector" aria-hidden="true">
+            <svg viewBox="0 0 36 20" fill="none"><path d="M2 10H30M30 10L23 4M30 10L23 16" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
           </div>
 
           <!-- Step 3: Evidence -->
           <div class="pipeline-step-card" id="agent-card-evidence">
-            <div class="step-num">3</div>
+            <div class="step-top">
+              <div class="step-num">3</div>
+              <span class="agent-status-badge badge-idle" id="status-evidence">idle</span>
+            </div>
             <div class="step-info">
               <div class="step-name">EvidenceAgent</div>
-              <div class="step-role">Extracts quotes & atomic candidate claims</div>
+              <div class="step-role">Hybrid BM25 quote &amp; claim extraction</div>
             </div>
-            <span class="agent-status-badge badge-idle" id="status-evidence">idle</span>
+            <div class="step-io">Out: <code>evidence.json</code></div>
+          </div>
+
+          <div class="pipeline-connector" aria-hidden="true">
+            <svg viewBox="0 0 36 20" fill="none"><path d="M2 10H30M30 10L23 4M30 10L23 16" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
           </div>
 
           <!-- Step 4: Verifier -->
           <div class="pipeline-step-card" id="agent-card-verifier">
-            <div class="step-num">4</div>
+            <div class="step-top">
+              <div class="step-num">4</div>
+              <span class="agent-status-badge badge-idle" id="status-verifier">idle</span>
+            </div>
             <div class="step-info">
               <div class="step-name">VerificationAgent</div>
-              <div class="step-role">Verifies claims against evidence strictly</div>
+              <div class="step-role">Verifies claims + builds provenance graph</div>
             </div>
-            <span class="agent-status-badge badge-idle" id="status-verifier">idle</span>
+            <div class="step-io">Out: <code>graph.json</code></div>
+          </div>
+
+          <div class="pipeline-connector" aria-hidden="true">
+            <svg viewBox="0 0 36 20" fill="none"><path d="M2 10H30M30 10L23 4M30 10L23 16" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
           </div>
 
           <!-- Step 5: Reporter -->
           <div class="pipeline-step-card" id="agent-card-reporter">
-            <div class="step-num">5</div>
+            <div class="step-top">
+              <div class="step-num">5</div>
+              <span class="agent-status-badge badge-idle" id="status-reporter">idle</span>
+            </div>
             <div class="step-info">
               <div class="step-name">ReportAgent</div>
               <div class="step-role">Synthesizes structured cited report</div>
             </div>
-            <span class="agent-status-badge badge-idle" id="status-reporter">idle</span>
+            <div class="step-io">Out: <code>report.md</code></div>
           </div>
         </div>
       </section>
@@ -148,24 +191,31 @@
       <!-- Results & Inspection Views -->
       <section class="results-container">
         <!-- Tabs Navigation -->
-        <div class="tabs-nav">
-          <button class="tab-btn active" data-tab="tab-verification">
-            <span>⚖️ Fact-Verification Matrix</span>
+        <div class="tabs-nav" role="tablist" aria-label="Research output views">
+          <button class="tab-btn active" role="tab" data-tab="tab-verification">
+            <span>⚖️ Verification Matrix</span>
             <span class="tab-count" id="count-verifications">0</span>
           </button>
-          <button class="tab-btn" data-tab="tab-lab">
-            <span>🧪 Claim Verification Lab</span>
-            <span class="tab-badge">Interactive</span>
-          </button>
-          <button class="tab-btn" data-tab="tab-report">
+          <button class="tab-btn" role="tab" data-tab="tab-report">
             <span>📄 Synthesized Report</span>
           </button>
-          <button class="tab-btn" data-tab="tab-sources">
-            <span>🔍 Sources & Evidence</span>
+          <button class="tab-btn" role="tab" data-tab="tab-sources">
+            <span>🔍 Sources &amp; Evidence</span>
             <span class="tab-count" id="count-sources">0</span>
           </button>
-          <button class="tab-btn" data-tab="tab-telemetry">
-            <span>🖥️ Terminal Logs & Telemetry</span>
+          <button class="tab-btn" role="tab" data-tab="tab-graph">
+            <span>🕸️ Provenance Graph</span>
+            <span class="tab-count" id="count-graph-nodes">0</span>
+          </button>
+          <button class="tab-btn" role="tab" data-tab="tab-lab">
+            <span>🧪 Claim Lab</span>
+            <span class="tab-badge">Interactive</span>
+          </button>
+          <button class="tab-btn" role="tab" data-tab="tab-telemetry">
+            <span>🖥️ Telemetry</span>
+          </button>
+          <button class="tab-btn" role="tab" data-tab="tab-guide">
+            <span>📖 Guide &amp; Scoring</span>
           </button>
         </div>
 
@@ -275,7 +325,40 @@
             </div>
           </div>
 
-          <!-- TAB 5: Telemetry & Terminal Logs -->
+          <!-- TAB 5: Provenance Knowledge Graph -->
+          <div class="tab-pane" id="tab-graph">
+            <div class="graph-metrics-strip">
+              <div class="graph-metric-card">
+                <span class="metric-label">Avg Support Score</span>
+                <span class="metric-val" id="graph-avg-score">0%</span>
+              </div>
+              <div class="graph-metric-card">
+                <span class="metric-label">Quote Fidelity (Verbatim/Match)</span>
+                <span class="metric-val" id="graph-quote-fidelity">0%</span>
+              </div>
+              <div class="graph-metric-card">
+                <span class="metric-label">Multi-Source Corroborated</span>
+                <span class="metric-val" id="graph-corroboration">0%</span>
+              </div>
+              <div class="graph-metric-card">
+                <span class="metric-label">Provenance Edges</span>
+                <span class="metric-val" id="graph-edges-count">0</span>
+              </div>
+            </div>
+
+            <div class="graph-legend">
+              <span class="legend-item"><span class="legend-dot dot-source"></span>Source Paper / Article</span>
+              <span class="legend-item"><span class="legend-dot dot-evidence"></span>Extracted Quote</span>
+              <span class="legend-item"><span class="legend-dot dot-claim"></span>Claim + Support Score</span>
+              <span class="legend-hint">Hover a node to trace provenance • Click to jump to card</span>
+            </div>
+
+            <div class="provenance-graph-wrapper" id="provenance-graph-container">
+              <div class="empty-state">Load or run a research query to inspect the Claim–Evidence Provenance Graph.</div>
+            </div>
+          </div>
+
+          <!-- TAB 6: Telemetry & Terminal Logs -->
           <div class="tab-pane" id="tab-telemetry">
             <div class="telemetry-grid">
               <div class="telemetry-stat">
@@ -310,11 +393,134 @@
               <pre class="terminal-body" id="terminal-log-body">Awaiting execution logs...</pre>
             </div>
           </div>
+
+          <!-- TAB 7: System & Scoring Guide -->
+          <div class="tab-pane" id="tab-guide">
+            <div class="guide-layout">
+              <div class="guide-hero">
+                <h3>How Kryonix Verifies &amp; Scores Research</h3>
+                <p>Kryonix separates <strong>retrieval</strong>, <strong>quote extraction</strong>, <strong>independent verification</strong>, and <strong>deterministic scoring</strong> so no single LLM call can fabricate citations or invent confidence numbers.</p>
+              </div>
+
+              <div class="guide-grid">
+                <article class="guide-card">
+                  <h4>1. Evidence Support Score (0%–100%)</h4>
+                  <p class="guide-lead">Instead of letting an LLM guess an arbitrary "truth score," every claim receives a deterministic, reproducible score computed from the Provenance Graph (0 LLM tokens):</p>
+                  <table class="guide-table">
+                    <thead>
+                      <tr>
+                        <th>Component</th>
+                        <th>Weight</th>
+                        <th>How It Is Scored</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr>
+                        <td><strong>Verifier Verdict</strong></td>
+                        <td><code>+5%</code> to <code>+55%</code></td>
+                        <td><code>supported</code> (+55%), <code>mixed</code> (+30%), <code>insufficient</code> (+15%), <code>contradicted</code> (+5%)</td>
+                      </tr>
+                      <tr>
+                        <td><strong>Quote Match</strong></td>
+                        <td><code>0%</code> to <code>+20%</code></td>
+                        <td>Pure-Python match of <code>ev.quote</code> inside source text: <code>verbatim</code> (+20%), <code>partial</code> (+7%–17%), <code>ungrounded</code> (0%–7%)</td>
+                      </tr>
+                      <tr>
+                        <td><strong>Corroboration</strong></td>
+                        <td><code>0%</code> to <code>+15%</code></td>
+                        <td><code>2+</code> independent sources (+15%), <code>1</code> source (+5%), <code>0</code> sources (+0%)</td>
+                      </tr>
+                      <tr>
+                        <td><strong>Source Authority</strong></td>
+                        <td><code>+4%</code> to <code>+10%</code></td>
+                        <td>Peer-reviewed PMC / arXiv / DOI paper (+10%), Academic/Docs (+7%–8%), Wikipedia / Web (+4%)</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                  <div class="guide-examples">
+                    <div class="guide-ex-item"><span>44%</span> Insufficient Wikipedia claim (<code>15 + 20 + 5 + 4</code>)</div>
+                    <div class="guide-ex-item"><span>75%</span> Mixed claim corroborated by 2 PMC papers (<code>30 + 20 + 15 + 10</code>)</div>
+                    <div class="guide-ex-item"><span>90%</span> Supported claim from 1 PMC paper with verbatim quote (<code>55 + 20 + 5 + 10</code>)</div>
+                    <div class="guide-ex-item"><span>100%</span> Supported claim corroborated by 2+ PMC papers (<code>55 + 20 + 15 + 10</code>)</div>
+                  </div>
+                </article>
+
+                <article class="guide-card">
+                  <h4>2. Quote Fidelity &amp; Provenance Graph</h4>
+                  <p class="guide-lead">Every run builds a typed corkboard linking sources, verbatim quotes, and verified claims (<code>graph.json</code>):</p>
+                  <ul class="guide-list">
+                    <li><span class="grounding-badge ground-verbatim">✓ Verbatim in Source</span> — Exact normalized substring found inside the downloaded full paper or snippet.</li>
+                    <li><span class="grounding-badge ground-partial">≈ Partial Match</span> — Major keyword sequence matches despite minor HTML/OCR formatting differences.</li>
+                    <li><span class="grounding-badge ground-ungrounded">⚠ Ungrounded Quote</span> — Quote could not be confirmed in the fetched text (possible hallucination or paraphrase).</li>
+                  </ul>
+                  <p class="guide-note"><strong>Graph Edges:</strong> <code>CONTAINS_QUOTE</code> (Source → Quote), <code>SUPPORTS</code> / <code>CONTRADICTS</code> (Quote → Claim), and <code>SHARED_SOURCE</code> (co-sourced claims). Click any citation pill like <code>[claim_002]</code> or <code>[src_...]</code> in a report—or any node in the Provenance Graph—to jump straight to its card.</p>
+                </article>
+
+                <article class="guide-card">
+                  <h4>3. Research Depth Modes</h4>
+                  <p class="guide-lead">Choose a depth profile based on token budget versus breadth. Full-text papers (up to 40,000 chars) are filtered locally using <strong>Hybrid BM25</strong> so Results &amp; Discussion sections are preserved without sending entire papers to the LLM:</p>
+                  <table class="guide-table">
+                    <thead>
+                      <tr>
+                        <th>Mode</th>
+                        <th>Subquestions</th>
+                        <th>Sources / Subq</th>
+                        <th>Extraction &amp; Batching</th>
+                        <th>Max Claims</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr>
+                        <td><strong>Economic</strong></td>
+                        <td>3</td>
+                        <td>2 (up to 6)</td>
+                        <td>Hybrid BM25 (3.5k chars) · Batched into 2 LLM calls</td>
+                        <td>5</td>
+                      </tr>
+                      <tr>
+                        <td><strong>Fast</strong></td>
+                        <td>2</td>
+                        <td>1 (up to 2)</td>
+                        <td>Section-aware scan (2.5k chars)</td>
+                        <td>4</td>
+                      </tr>
+                      <tr>
+                        <td><strong>Standard</strong></td>
+                        <td>4</td>
+                        <td>2 (up to 8)</td>
+                        <td>Hybrid BM25 + Intro anchor (4.5k chars)</td>
+                        <td>6</td>
+                      </tr>
+                      <tr>
+                        <td><strong>Deep</strong></td>
+                        <td>5</td>
+                        <td>2 (up to 10)</td>
+                        <td>Hybrid BM25 + Intro anchor (6.0k chars)</td>
+                        <td>10</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </article>
+
+                <article class="guide-card">
+                  <h4>4. Bounded 5-Agent Pipeline &amp; Modes</h4>
+                  <ul class="guide-list">
+                    <li><strong>1. PlannerAgent:</strong> Breaks your question into bounded subquestions and targeted search strategies.</li>
+                    <li><strong>2. ResearchAgent:</strong> Searches via DuckDuckGo with automatic OpenAlex (full-text PMC/arXiv priority) + Wikipedia fallbacks and URL deduplication.</li>
+                    <li><strong>3. EvidenceAgent:</strong> Extracts verbatim quotes and atomic candidate claims using Hybrid BM25 over Abstract, Results, and Discussion.</li>
+                    <li><strong>4. VerificationAgent:</strong> Judges every claim strictly against extracted evidence (<code>supported</code>, <code>mixed</code>, <code>insufficient</code>, <code>contradicted</code>) and notes limitations.</li>
+                    <li><strong>5. ReportAgent:</strong> Synthesizes a cited Markdown report referencing verified claim and source IDs.</li>
+                  </ul>
+                  <p class="guide-note"><strong>Budget Guardrails:</strong> Every run is capped at <code>15</code> LLM calls, <code>12</code> search queries, <code>20</code> fetches, and <code>300s</code> wall-clock. Use <strong>Mock Mode</strong> for instant 0-token UI testing or <strong>Live Mode</strong> for real web/paper verification.</p>
+                </article>
+              </div>
+            </div>
+          </div>
         </div>
       </section>
     </main>
   </div>
 
-  <script src="/static/app.js"></script>
+  <script src="/static/app.js?v=20261206d"></script>
 </body>
 </html>

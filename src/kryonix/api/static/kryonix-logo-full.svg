@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" role="img" aria-label="Kryonix full emblem logo">
+  <defs>
+    <linearGradient id="kryo-full-border" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#00f0ff"/>
+      <stop offset="100%" stop-color="#0ea5e9"/>
+    </linearGradient>
+    <linearGradient id="kryo-full-fill" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#072b36"/>
+      <stop offset="100%" stop-color="#041922"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Outer diamond frame -->
+  <polygon points="120,10 230,120 120,230 10,120"
+           fill="#eef9ff"
+           stroke="url(#kryo-full-border)"
+           stroke-width="5"
+           stroke-linejoin="miter"/>
+
+  <!-- Centered peak diamond -->
+  <polygon points="120,70 158,108 120,146 82,108"
+           fill="url(#kryo-full-fill)"/>
+
+  <!-- Lower V-chevron inset uniformly 10px from outer diamond -->
+  <polygon points="52,88 120,156 188,88 220,120 120,220 20,120"
+           fill="url(#kryo-full-fill)"/>
+
+  <text x="120" y="172"
+        text-anchor="middle"
+        fill="#f0faff"
+        font-family="Inter, Arial, sans-serif"
+        font-size="18"
+        font-weight="800"
+        letter-spacing="2.2">KRYONIX</text>
+
+  <text x="120" y="187"
+        text-anchor="middle"
+        fill="#7dd3fc"
+        font-family="Inter, Arial, sans-serif"
+        font-size="6.4"
+        font-weight="600"
+        letter-spacing="0.4">Evidence grounds every claim</text>
+
+  <text x="120" y="197"
+        text-anchor="middle"
+        fill="#7dd3fc"
+        font-family="Inter, Arial, sans-serif"
+        font-size="6.4"
+        font-weight="600"
+        letter-spacing="0.4">Verification defines the truth</text>
+</svg>

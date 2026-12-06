@@ -34,7 +34,7 @@ def main():
     )
     research_parser.add_argument(
         "--depth",
-        choices=["fast", "standard", "deep"],
+        choices=["economic", "fast", "standard", "deep"],
         default="standard",
         help="Research depth mode (default: standard)",
     )

@@ -14,3 +14,5 @@ class VerificationResult(BaseModel):
     limitations: list[str] = Field(default_factory=list, description="Uncertainties or boundary conditions")
     verified_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     verifier_model: str | None = None
+    support_score: float = Field(default=0.0, ge=0.0, le=1.0, description="Deterministic graph-based support score")
+    score_breakdown: dict[str, float] = Field(default_factory=dict, description="Component contributions to support_score")

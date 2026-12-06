@@ -59,12 +59,18 @@ class TerminalLogger:
         elif "error" in level.lower() or "fail" in stage.lower():
             color = RED
 
-        print(f"{DIM}[{ts}]{RESET} {color}{BOLD}[{stage.upper()}]{RESET} {message}")
         if details:
             for d in details:
                 self._write_file(f"    ↳ {d}")
-                print(f"   {DIM}↳{RESET} {d}")
+
+        try:
+            print(f"{DIM}[{ts}]{RESET} {color}{BOLD}[{stage.upper()}]{RESET} {message}")
+            if details:
+                for d in details:
+                    print(f"   {DIM}↳{RESET} {d}")
             sys.stdout.flush()
+        except OSError:
+            pass
 
     def log_subquestions(self, subquestions: list[Any]):
         details = [f"{sq.id}: {sq.question} ({sq.priority})" for sq in subquestions]

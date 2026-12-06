@@ -69,6 +69,7 @@ document.addEventListener("DOMContentLoaded", () => {
       renderVerificationMatrix(data.claims || [], data.verifications || []);
       renderReportMarkdown(data.report_markdown, data.metadata);
       renderSourcesAndEvidence(data.sources || [], data.evidence || []);
+      renderProvenanceGraph(data.graph || { nodes: [], edges: [], metrics: {} });
       renderTelemetry(data.metadata?.budget_summary || {}, data.execution_log || "");
 
       // Highlight all stages completed
@@ -107,20 +108,42 @@ document.addEventListener("DOMContentLoaded", () => {
 
       const card = document.createElement("div");
       card.className = `claim-card status-border-${st}`;
+      card.id = `ref-${c.claim_id}`;
 
       const limitsHtml = (v.limitations && v.limitations.length > 0)
         ? `<div class="claim-limitations"><strong>Limitations / Discrepancies:</strong> ${v.limitations.map(l => escapeHtml(l)).join("; ")}</div>`
         : "";
 
+      const scoreVal = typeof v.support_score === "number" && v.support_score > 0
+        ? v.support_score
+        : (typeof c.confidence === "number" ? c.confidence : 0);
+      const scorePct = Math.round(scoreVal * 100);
+      const scoreTier = scorePct >= 75 ? "high" : scorePct >= 45 ? "medium" : "low";
+      const bd = v.score_breakdown || {};
+      const breakdownHtml = Object.keys(bd).length > 0
+        ? `<div class="score-breakdown">
+            <span>Verdict: +${Math.round((bd.verdict_base || 0) * 100)}%</span>
+            <span>Quote Match: +${Math.round((bd.quote_grounding || 0) * 100)}%</span>
+            <span>Corroboration: +${Math.round((bd.corroboration || 0) * 100)}%</span>
+            <span>Authority: +${Math.round((bd.source_authority || 0) * 100)}%</span>
+          </div>`
+        : "";
+
       card.innerHTML = `
         <div class="claim-card-header">
           <div class="claim-id-badge">${escapeHtml(c.claim_id)}</div>
-          <span class="badge-verdict badge-${st}">${st.toUpperCase()}</span>
+          <div class="claim-badges-right">
+            <span class="support-score-pill score-${scoreTier}" title="Deterministic Evidence Support Score">
+              Support: ${scorePct}%
+            </span>
+            <span class="badge-verdict badge-${st}">${st.toUpperCase()}</span>
+          </div>
         </div>
         <div class="claim-statement">"${escapeHtml(c.statement)}"</div>
         <div class="claim-reasoning">
           <strong>Verification Assessment:</strong> ${escapeHtml(v.reason || "Evaluated by verification agent.")}
         </div>
+        ${breakdownHtml}
         ${limitsHtml}
       `;
       container.appendChild(card);
@@ -150,7 +173,10 @@ document.addEventListener("DOMContentLoaded", () => {
       .replace(/^### (.*$)/gim, '<h3 class="report-h3">$1</h3>')
       .replace(/\*\*(.*?)\*\*/gim, '<strong>$1</strong>')
       .replace(/\*(.*?)\*/gim, '<em>$1</em>')
-      .replace(/\[(src_[^\]]+|claim_[^\]]+|ev_[^\]]+)\]/g, '<span class="citation-tag">[$1]</span>')
+      .replace(/\b((?:src|claim|ev)_[a-zA-Z0-9_-]+)\b/g, (match) => {
+        const kind = match.startsWith("claim_") ? "claim" : match.startsWith("src_") ? "src" : "ev";
+        return `<a href="#ref-${match}" class="citation-tag citation-link citation-${kind}" data-ref-id="${match}" title="Jump to ${match}">${match}</a>`;
+      })
       .replace(/\n\n/gim, '</p><p>')
       .replace(/\n/gim, '<br>');
 
@@ -168,6 +194,7 @@ document.addEventListener("DOMContentLoaded", () => {
     sources.forEach(s => {
       const el = document.createElement("div");
       el.className = "source-card";
+      el.id = `ref-${s.source_id}`;
       el.innerHTML = `
         <div class="source-header">
           <span class="source-tag">${escapeHtml(s.source_id)}</span>
@@ -179,13 +206,27 @@ document.addEventListener("DOMContentLoaded", () => {
       sContainer.appendChild(el);
     });
 
+    const seenEvIds = {};
     evidence.forEach(ev => {
       const el = document.createElement("div");
       el.className = "evidence-card";
+      seenEvIds[ev.evidence_id] = (seenEvIds[ev.evidence_id] || 0) + 1;
+      const domId = seenEvIds[ev.evidence_id] === 1 ? ev.evidence_id : `${ev.evidence_id}__${ev.source_id}`;
+      el.id = `ref-${domId}`;
+      const safeSrcId = escapeHtml(ev.source_id);
+      const gs = (ev.grounded_status || "unchecked").toLowerCase();
+      const gsLabelMap = {
+        verbatim: "✓ Verbatim in Source",
+        partial: "≈ Partial Match",
+        ungrounded: "⚠ Ungrounded Quote",
+        unchecked: "Unchecked",
+      };
+      const gsLabel = gsLabelMap[gs] || gs;
       el.innerHTML = `
         <div class="evidence-header">
           <span class="evidence-tag">${escapeHtml(ev.evidence_id)}</span>
-          <span class="evidence-source">${escapeHtml(ev.source_id)}</span>
+          <span class="grounding-badge ground-${escapeHtml(gs)}">${escapeHtml(gsLabel)}</span>
+          <a href="#ref-${safeSrcId}" class="evidence-source citation-link" data-ref-id="${safeSrcId}" title="Jump to ${safeSrcId}">${safeSrcId}</a>
         </div>
         <blockquote class="evidence-quote">"${escapeHtml(ev.quote)}"</blockquote>
         <div class="evidence-meta">Location: ${escapeHtml(ev.location || "Main Text")}</div>
@@ -197,16 +238,177 @@ document.addEventListener("DOMContentLoaded", () => {
     if (evidence.length === 0) eContainer.innerHTML = '<div class="empty-state">No evidence extracted.</div>';
   }
 
+  function renderProvenanceGraph(graph) {
+    const container = document.getElementById("provenance-graph-container");
+    const nodes = graph?.nodes || [];
+    const edges = graph?.edges || [];
+    const metrics = graph?.metrics || {};
+
+    document.getElementById("count-graph-nodes").textContent = nodes.length;
+    document.getElementById("graph-avg-score").textContent = `${Math.round((metrics.avg_support_score || 0) * 100)}%`;
+    document.getElementById("graph-quote-fidelity").textContent = `${Math.round((metrics.quote_fidelity_rate || 0) * 100)}%`;
+    document.getElementById("graph-corroboration").textContent = `${Math.round((metrics.corroboration_rate || 0) * 100)}%`;
+    document.getElementById("graph-edges-count").textContent = edges.length;
+
+    if (nodes.length === 0) {
+      container.innerHTML = '<div class="empty-state">No provenance graph available for this run.</div>';
+      return;
+    }
+
+    const srcNodes = nodes.filter(n => n.kind === "source");
+    const evNodes = nodes.filter(n => n.kind === "evidence");
+    const clNodes = nodes.filter(n => n.kind === "claim");
+
+    const rowH = 68;
+    const padY = 48;
+    const maxRows = Math.max(srcNodes.length, evNodes.length, clNodes.length, 1);
+    const svgH = Math.max(380, maxRows * rowH + padY * 2);
+    const svgW = 1040;
+    const colX = { source: 28, evidence: 375, claim: 725 };
+    const boxW = 285;
+    const boxH = 52;
+
+    const pos = {};
+    const layoutColumn = (list, x) => {
+      const totalH = list.length * rowH;
+      const startY = Math.max(padY, (svgH - totalH) / 2 + 12);
+      list.forEach((n, idx) => {
+        pos[n.id] = { x, y: startY + idx * rowH, node: n };
+      });
+    };
+    layoutColumn(srcNodes, colX.source);
+    layoutColumn(evNodes, colX.evidence);
+    layoutColumn(clNodes, colX.claim);
+
+    let edgesSvg = "";
+    edges.forEach(e => {
+      const p1 = pos[e.source];
+      const p2 = pos[e.target];
+      if (!p1 || !p2) return;
+
+      if (e.relation === "SHARED_SOURCE") {
+        // Arc along the right edge between co-sourced claims
+        const xR = p1.x + boxW;
+        const y1 = p1.y + boxH / 2;
+        const y2 = p2.y + boxH / 2;
+        const ctrlX = xR + 36;
+        edgesSvg += `<path class="pg-edge pg-edge-shared" data-src="${escapeHtml(e.source)}" data-dst="${escapeHtml(e.target)}" d="M ${xR} ${y1} C ${ctrlX} ${y1}, ${ctrlX} ${y2}, ${xR} ${y2}" />`;
+        return;
+      }
+
+      const x1 = p1.x + boxW;
+      const y1 = p1.y + boxH / 2;
+      const x2 = p2.x;
+      const y2 = p2.y + boxH / 2;
+      const mx = (x1 + x2) / 2;
+      const relClass = e.relation === "CONTRADICTS" ? "pg-edge-contradicts" : e.relation === "SUPPORTS" ? "pg-edge-supports" : "pg-edge-contains";
+      edgesSvg += `<path class="pg-edge ${relClass}" data-src="${escapeHtml(e.source)}" data-dst="${escapeHtml(e.target)}" d="M ${x1} ${y1} C ${mx} ${y1}, ${mx} ${y2}, ${x2} ${y2}" />`;
+    });
+
+    let nodesHtml = "";
+    const renderNodeCard = (n) => {
+      const p = pos[n.id];
+      if (!p) return "";
+      let badgeText = n.id;
+      let extraClass = `pg-node-${n.kind}`;
+      let subtitle = n.label || "";
+      if (n.kind === "evidence") {
+        badgeText = `${n.display_id || n.id} · ${n.grounded_status || "unchecked"}`;
+        extraClass += ` pg-ground-${n.grounded_status || "unchecked"}`;
+      } else if (n.kind === "claim") {
+        const pct = Math.round((n.support_score || 0) * 100);
+        badgeText = `${n.id} · ${(n.status || "").toUpperCase()} · ${pct}%`;
+        extraClass += ` pg-status-${n.status || "insufficient"}`;
+      }
+      return `
+        <div class="pg-node ${extraClass}" data-node-id="${escapeHtml(n.id)}"
+             style="left:${p.x}px; top:${p.y}px; width:${boxW}px; height:${boxH}px;"
+             title="${escapeHtml(n.statement || n.quote || n.title || n.label || "")}">
+          <div class="pg-node-id">${escapeHtml(badgeText)}</div>
+          <div class="pg-node-label">${escapeHtml(subtitle)}</div>
+        </div>
+      `;
+    };
+    nodes.forEach(n => { nodesHtml += renderNodeCard(n); });
+
+    container.innerHTML = `
+      <div class="pg-canvas" style="width:${svgW}px; height:${svgH}px;">
+        <div class="pg-col-header" style="left:${colX.source}px;">SOURCES (${srcNodes.length})</div>
+        <div class="pg-col-header" style="left:${colX.evidence}px;">QUOTES (${evNodes.length})</div>
+        <div class="pg-col-header" style="left:${colX.claim}px;">CLAIMS & SUPPORT SCORE (${clNodes.length})</div>
+        <svg class="pg-svg" width="${svgW}" height="${svgH}" viewBox="0 0 ${svgW} ${svgH}">
+          ${edgesSvg}
+        </svg>
+        ${nodesHtml}
+      </div>
+    `;
+
+    // Interactive hover highlighting + click to jump to full card
+    const canvas = container.querySelector(".pg-canvas");
+    const allNodes = canvas.querySelectorAll(".pg-node");
+    const allEdges = canvas.querySelectorAll(".pg-edge");
+
+    allNodes.forEach(nodeEl => {
+      const nid = nodeEl.getAttribute("data-node-id");
+      nodeEl.addEventListener("mouseenter", () => {
+        const connected = new Set([nid]);
+        allEdges.forEach(edgeEl => {
+          const s = edgeEl.getAttribute("data-src");
+          const d = edgeEl.getAttribute("data-dst");
+          if (s === nid || d === nid) {
+            edgeEl.classList.add("active");
+            connected.add(s);
+            connected.add(d);
+          } else {
+            edgeEl.classList.add("dimmed");
+          }
+        });
+        allNodes.forEach(other => {
+          if (!connected.has(other.getAttribute("data-node-id"))) {
+            other.classList.add("dimmed");
+          }
+        });
+      });
+
+      nodeEl.addEventListener("mouseleave", () => {
+        allEdges.forEach(e => e.classList.remove("active", "dimmed"));
+        allNodes.forEach(n => n.classList.remove("dimmed"));
+      });
+
+      nodeEl.addEventListener("click", () => {
+        jumpToReference(nid);
+      });
+    });
+  }
+
   function renderTelemetry(budgetSummary, executionLog) {
     const usage = budgetSummary.usage || {};
+    const limits = budgetSummary.limits || {};
     document.getElementById("tel-tokens-in").textContent = (usage.tokens_input || 0).toLocaleString();
     document.getElementById("tel-tokens-out").textContent = (usage.tokens_output || 0).toLocaleString();
-    document.getElementById("tel-llm-calls").textContent = `${usage.llm_calls || 0} / 15`;
-    document.getElementById("tel-search-calls").textContent = `${usage.search_calls || 0} / 12`;
+    document.getElementById("tel-llm-calls").textContent = `${usage.llm_calls || 0} / ${limits.max_llm_calls || 15}`;
+    document.getElementById("tel-search-calls").textContent = `${usage.search_calls || 0} / ${limits.max_search_calls || 12}`;
     document.getElementById("tel-duration").textContent = `${usage.elapsed_seconds || 0}s`;
 
     const logBody = document.getElementById("terminal-log-body");
     logBody.textContent = executionLog || "Awaiting execution records...";
+  }
+
+  // Sync pipeline budget badge with selected research depth mode
+  const budgetBadge = document.getElementById("budget-ceiling-badge");
+  const DEPTH_BADGE_LABELS = {
+    economic: "Economic Profile: 3 Subq · ~5 LLM Calls · BM25 Batched",
+    fast: "Fast Profile: 2 Subq · ≤2 Sources · Rapid Scan",
+    standard: "Standard Profile: 4 Subq · ≤8 Sources · Hybrid BM25",
+    deep: "Deep Profile: 5 Subq · ≤10 Sources · Comprehensive BM25",
+  };
+  function updateBudgetBadge(depth) {
+    if (!budgetBadge) return;
+    budgetBadge.textContent = DEPTH_BADGE_LABELS[depth] || DEPTH_BADGE_LABELS.standard;
+  }
+  if (depthSelect) {
+    updateBudgetBadge(depthSelect.value);
+    depthSelect.addEventListener("change", () => updateBudgetBadge(depthSelect.value));
   }
 
   // Mode switchers
@@ -222,15 +424,74 @@ document.addEventListener("DOMContentLoaded", () => {
     modeLiveLabel.querySelector("input").checked = true;
   });
 
+  function activateTab(tabId) {
+    document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
+    document.querySelectorAll(".tab-pane").forEach(p => p.classList.remove("active"));
+    const btn = document.querySelector(`.tab-btn[data-tab="${tabId}"]`);
+    const pane = document.getElementById(tabId);
+    if (btn) btn.classList.add("active");
+    if (pane) pane.classList.add("active");
+
+    document.querySelectorAll(".nav-pill").forEach(pill => {
+      const target = pill.getAttribute("data-nav-target");
+      pill.classList.toggle("active", target === tabId);
+    });
+  }
+
+  // Header nav pill routing
+  document.querySelectorAll(".nav-pill").forEach(pill => {
+    pill.addEventListener("click", () => {
+      const target = pill.getAttribute("data-nav-target");
+      if (target === "workspace") {
+        document.querySelectorAll(".nav-pill").forEach(p => p.classList.remove("active"));
+        pill.classList.add("active");
+        window.scrollTo({ top: 0, behavior: "smooth" });
+        return;
+      }
+      activateTab(target);
+      const resultsEl = document.querySelector(".results-container");
+      if (resultsEl) resultsEl.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+  });
+
+  // Collapsible pipeline cards for extra reading room
+  const togglePipelineBtn = document.getElementById("btn-toggle-pipeline");
+  const pipelineSection = document.getElementById("pipeline-section");
+  if (togglePipelineBtn && pipelineSection) {
+    togglePipelineBtn.addEventListener("click", () => {
+      const collapsed = pipelineSection.classList.toggle("collapsed");
+      togglePipelineBtn.textContent = collapsed ? "Expand" : "Collapse";
+      togglePipelineBtn.setAttribute("aria-expanded", String(!collapsed));
+    });
+  }
+
+  function jumpToReference(refId) {
+    if (!refId) return;
+    const targetTab = refId.startsWith("claim_") ? "tab-verification" : "tab-sources";
+    activateTab(targetTab);
+
+    requestAnimationFrame(() => {
+      const targetEl = document.getElementById(`ref-${refId}`);
+      if (!targetEl) return;
+      targetEl.scrollIntoView({ behavior: "smooth", block: "center" });
+      targetEl.classList.remove("ref-highlight");
+      void targetEl.offsetWidth; // restart CSS animation on repeated clicks
+      targetEl.classList.add("ref-highlight");
+      setTimeout(() => targetEl.classList.remove("ref-highlight"), 2200);
+    });
+  }
+
+  document.addEventListener("click", (e) => {
+    const link = e.target.closest(".citation-link");
+    if (!link) return;
+    e.preventDefault();
+    jumpToReference(link.getAttribute("data-ref-id"));
+  });
+
   // Tab navigation
   document.querySelectorAll(".tab-btn").forEach(btn => {
     btn.addEventListener("click", () => {
-      document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
-      document.querySelectorAll(".tab-pane").forEach(p => p.classList.remove("active"));
-
-      btn.classList.add("active");
-      const targetTab = btn.getAttribute("data-tab");
-      document.getElementById(targetTab).classList.add("active");
+      activateTab(btn.getAttribute("data-tab"));
     });
   });
 

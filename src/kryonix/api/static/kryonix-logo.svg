@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" role="img" aria-label="Kryonix geometric diamond logo">
+  <defs>
+    <linearGradient id="kryo-border" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#00f0ff"/>
+      <stop offset="100%" stop-color="#0ea5e9"/>
+    </linearGradient>
+    <linearGradient id="kryo-fill" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#072b36"/>
+      <stop offset="100%" stop-color="#041922"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Outer ice-white diamond with cyan border -->
+  <polygon points="100,8 192,100 100,192 8,100"
+           fill="#eaf8ff"
+           stroke="url(#kryo-border)"
+           stroke-width="4.5"
+           stroke-linejoin="miter"/>
+
+  <!-- Centered inner diamond nestled cleanly in the V notch -->
+  <polygon points="100,56 132,88 100,120 68,88"
+           fill="url(#kryo-fill)"/>
+
+  <!-- Lower solid V-chevron inset uniformly 8px from the outer diamond edges -->
+  <polygon points="44,72 100,128 156,72 184,100 100,184 16,100"
+           fill="url(#kryo-fill)"/>
+</svg>

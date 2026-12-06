@@ -25,18 +25,19 @@ class ReportAgent(BaseAgent):
 
         system_prompt = (
             "You are the Kryonix Report Agent. Synthesize verified research material into a professional, "
-            "rigorous markdown report following Section 17 format exactly:\n"
-            "# Research Report: <Title>\n"
-            "## Executive Summary\n"
-            "## Research Question\n"
-            "## Scope & Method\n"
-            "## Findings\n"
-            "### Finding 1 — ...\n"
-            "## Conflicting Evidence\n"
-            "## Limitations\n"
-            "## Sources\n"
-            "Ensure all factual statements include bracketed source/evidence citations e.g. [src_..., claim_...]. "
-            "Do NOT include conversational meta-text, planning notes, or raw thinking."
+            "rigorous markdown report using these exact section headings:\n"
+            "1. # Research Report: [Concise Title]\n"
+            "2. ## Executive Summary\n"
+            "3. ## Research Question\n"
+            "4. ## Scope & Method\n"
+            "5. ## Findings (with ### Finding 1 — ... subsections)\n"
+            "6. ## Conflicting Evidence\n"
+            "7. ## Limitations\n"
+            "8. ## Sources\n"
+            "Rules:\n"
+            "- Output ONLY the final polished Markdown report. Do NOT include planning notes, outlines, or raw thinking.\n"
+            "- Every factual statement must cite bracketed IDs such as [src_..., claim_...].\n"
+            "- Never leave sections empty."
         )
         user_prompt = (
             f"Generate report for question: '{question}'\n"
@@ -45,7 +46,7 @@ class ReportAgent(BaseAgent):
             f"Evidence count: {len(evidence)}"
         )
 
-        raw_markdown = await self.call_llm(system_prompt, user_prompt, max_tokens=4000)
+        raw_markdown = await self.call_llm(system_prompt, user_prompt, max_tokens=8000)
 
         # Strip any thinking tags
         markdown = re.sub(r"<think>.*?</think>", "", raw_markdown, flags=re.DOTALL).strip()
@@ -58,6 +59,24 @@ class ReportAgent(BaseAgent):
             markdown = markdown[header_idx:].strip()
         elif markdown.find("# ") != -1:
             markdown = markdown[markdown.find("# "):].strip()
+
+        # Guard against leaked reasoning scratchpads or placeholder headings
+        is_scratchpad = (
+            "<Title>" in markdown
+            or "Need include" in markdown
+            or "## Executive Summary\n## Research Question" in markdown
+            or "## Findings" not in markdown
+        )
+        if is_scratchpad:
+            markdown = self._build_structured_fallback(
+                question=question,
+                sources=sources,
+                claims=claims,
+                verifications=verifications,
+                verified_count=verified_count,
+                mixed_count=mixed_count,
+                insufficient_count=insufficient_count,
+            )
 
         findings = [
             Finding(
@@ -93,3 +112,64 @@ class ReportAgent(BaseAgent):
             claims=claims,
             markdown_content=markdown,
         )
+
+    @staticmethod
+    def _build_structured_fallback(
+        *,
+        question: str,
+        sources: list[Source],
+        claims: list[Claim],
+        verifications: list[VerificationResult],
+        verified_count: int,
+        mixed_count: int,
+        insufficient_count: int,
+    ) -> str:
+        """Build a clean, cited Section 17 markdown report if the LLM leaked reasoning."""
+        verif_map = {v.claim_id: v for v in verifications}
+        lines = [
+            f"# Research Report: {question}",
+            "",
+            "## Executive Summary",
+            f"This report synthesizes **{len(sources)}** retrieved sources and **{len(claims)}** extracted claims "
+            f"(**{verified_count}** supported, **{mixed_count}** mixed, **{insufficient_count}** insufficient).",
+            "",
+            "## Research Question",
+            f"**{question}**",
+            "",
+            "## Scope & Method",
+            f"Bounded multi-agent pipeline: query decomposition, public retrieval across {len(sources)} sources, "
+            f"verbatim evidence extraction, and independent claim verification.",
+            "",
+            "## Findings",
+        ]
+        if not claims:
+            lines.append("No verifiable claims were extracted from the retrieved sources.")
+        else:
+            for idx, c in enumerate(claims, 1):
+                v = verif_map.get(c.claim_id)
+                src_refs = ", ".join(c.source_ids) if c.source_ids else "no source"
+                lines.append(f"### Finding {idx} — {c.verification_status.upper()} [{c.claim_id}; {src_refs}]")
+                lines.append(f"{c.statement} [{c.claim_id}]")
+                if v and v.reason:
+                    lines.append(f"- **Verification:** {v.reason}")
+                lines.append("")
+
+        lines.extend(["## Conflicting Evidence"])
+        conflicts = [v for v in verifications if v.status in ["mixed", "contradicted"]]
+        if conflicts:
+            for v in conflicts:
+                lines.append(f"- [{v.claim_id}] {v.reason}")
+        else:
+            lines.append("No direct contradictions were flagged across verified claims.")
+
+        lines.extend([
+            "",
+            "## Limitations",
+            "- Findings are bounded to publicly accessible open-access papers and encyclopedic sources retrieved during this run.",
+            "- Claims marked `insufficient` lacked complete quantitative or methodological detail in the extracted passage.",
+            "",
+            "## Sources",
+        ])
+        for s in sources:
+            lines.append(f"- [{s.source_id}] **{s.title}** — {s.url}")
+        return "\n".join(lines)

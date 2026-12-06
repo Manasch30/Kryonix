@@ -6,7 +6,7 @@ from kryonix.providers.base import FetchedSource
 class HttpSourceFetchProvider:
     """Live web content fetcher with HTML parsing and clean text extraction (Section 12)."""
 
-    def __init__(self, timeout_seconds: float = 12.0, max_chars: int = 15000):
+    def __init__(self, timeout_seconds: float = 12.0, max_chars: int = 40000):
         self.timeout_seconds = timeout_seconds
         self.max_chars = max_chars
         self.call_count = 0

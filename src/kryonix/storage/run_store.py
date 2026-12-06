@@ -46,6 +46,10 @@ class RunStore:
         with open(run_folder / "verification.json", "w") as f:
             json.dump([v.model_dump(mode="json") for v in ctx.verifications], f, indent=2)
 
+        if ctx.provenance_graph:
+            with open(run_folder / "graph.json", "w") as f:
+                json.dump(ctx.provenance_graph, f, indent=2)
+
         if ctx.report and ctx.report.markdown_content:
             with open(run_folder / "report.md", "w") as f:
                 f.write(ctx.report.markdown_content)
