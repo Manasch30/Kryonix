@@ -20,8 +20,8 @@ class AgentRouterProvider:
 
     def __init__(self, settings: KryonixSettings | None = None):
         self.settings = settings or get_settings()
-        self.api_key = self.settings.agentrouter_api_key
-        self.base_url = self.settings.agentrouter_base_url.rstrip("/")
+        self.api_key = (self.settings.agentrouter_api_key or "").strip().strip('"').strip("'")
+        self.base_url = self.settings.agentrouter_base_url.strip().strip('"').strip("'").rstrip("/")
         if not self.api_key:
             raise ValueError("AGENTROUTER_API_KEY is not set.")
 
@@ -61,11 +61,22 @@ class AgentRouterProvider:
 
         for attempt in range(max_retries + 1):
             try:
-                async with httpx.AsyncClient(timeout=45.0) as client:
+                async with httpx.AsyncClient(timeout=45.0, follow_redirects=True) as client:
                     resp = await client.post(url, headers=headers, json=payload)
 
                 if resp.status_code == 200:
-                    data = resp.json()
+                    try:
+                        data = resp.json()
+                    except ValueError as e:
+                        ctype = resp.headers.get("content-type", "unknown")
+                        snippet = (resp.text or "")[:250].replace("\n", " ").strip()
+                        if attempt < max_retries:
+                            await asyncio.sleep(delay + random.uniform(0.1, 0.5))
+                            delay *= 2
+                            continue
+                        raise AgentRouterError(
+                            f"AgentRouter returned non-JSON response (status=200, content-type={ctype}): {snippet or '<empty body>'}"
+                        ) from e
                     choices = data.get("choices", [])
                     if not choices:
                         raise AgentRouterError("AgentRouter returned empty choices list.")
