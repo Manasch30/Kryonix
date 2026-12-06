@@ -144,12 +144,16 @@ document.addEventListener("DOMContentLoaded", () => {
       const scorePct = Math.round(scoreVal * 100);
       const scoreTier = scorePct >= 75 ? "high" : scorePct >= 45 ? "medium" : "low";
       const bd = v.score_breakdown || {};
+      const relNote = typeof bd.question_relevance === "number" && bd.question_relevance < 1
+        ? `<span>Relevance Gate: ×${Math.round(bd.question_relevance * 100)}%${bd.question_relevance <= 0.25 ? " (Off-Topic)" : ""}</span>`
+        : "";
       const breakdownHtml = Object.keys(bd).length > 0
         ? `<div class="score-breakdown">
             <span>Verdict: +${Math.round((bd.verdict_base || 0) * 100)}%</span>
             <span>Quote Match: +${Math.round((bd.quote_grounding || 0) * 100)}%</span>
             <span>Corroboration: +${Math.round((bd.corroboration || 0) * 100)}%</span>
             <span>Authority: +${Math.round((bd.source_authority || 0) * 100)}%</span>
+            ${relNote}
           </div>`
         : "";
 

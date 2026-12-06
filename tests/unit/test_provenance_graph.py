@@ -96,3 +96,43 @@ def test_provenance_graph_and_support_score_ranking():
     assert graph["metrics"]["total_claims"] == 2
     assert any(e["relation"] == "CONTAINS_QUOTE" for e in graph["edges"])
     assert any(e["relation"] == "SUPPORTS" for e in graph["edges"])
+
+
+def test_question_relevance_gate_penalizes_off_topic_claims():
+    src = Source(
+        source_id="src_cat",
+        url="https://pmc.ncbi.nlm.nih.gov/articles/PMC999/",
+        canonical_url="https://pmc.ncbi.nlm.nih.gov/articles/PMC999/",
+        title="Enterprise Data Catalog Tools Review",
+        source_type="paper",
+        full_content="A data catalog helps an organization maintain an inventory of its data assets.",
+    )
+    ev = Evidence(
+        evidence_id="ev_001",
+        source_id="src_cat",
+        quote="A data catalog helps an organization maintain an inventory of its data assets.",
+        subquestion_id="sq-1",
+        supports_claims=["claim_001"],
+    )
+    claim = Claim(
+        claim_id="claim_001",
+        statement="A data catalog helps an organization maintain an inventory of its data assets.",
+        subquestion_id="sq-1",
+        source_ids=["src_cat"],
+        evidence_ids=["ev_001"],
+        verification_status="supported",
+    )
+    verif = VerificationResult(
+        claim_id="claim_001",
+        status="supported",
+        evidence_ids=["ev_001"],
+        reason="Supported by quote.",
+    )
+
+    graph = build_provenance_graph(
+        [src], [ev], [claim], [verif],
+        question="Peer-reviewed benchmarks of PostgreSQL 28 quantum-entangled replication latency",
+    )
+    assert graph["metrics"]["off_topic_rate"] == 1.0
+    assert verif.support_score < 0.30
+    assert verif.score_breakdown["question_relevance"] == 0.25

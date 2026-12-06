@@ -292,7 +292,9 @@ class ResearchOrchestrator:
                 on_step("verification", "started")
             verifications = await verifier.verify(ctx.claims, ctx.evidence)
             ctx.verifications.extend(verifications)
-            ctx.provenance_graph = build_provenance_graph(ctx.sources, ctx.evidence, ctx.claims, ctx.verifications)
+            ctx.provenance_graph = build_provenance_graph(
+                ctx.sources, ctx.evidence, ctx.claims, ctx.verifications, question=question
+            )
             cl_map = {c.claim_id: c.statement for c in ctx.claims}
             for v in verifications:
                 logger.log_verification_result(v.claim_id, cl_map.get(v.claim_id, ""), v.status, v.reason)

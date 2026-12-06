@@ -39,7 +39,6 @@ Kryonix is a multi-agent research and fact-verification engine that decomposes o
 ```text
 Kryonix/
 ├── README.md                              # Project overview & quickstart
-├── EVALUATION_QUESTIONS.md                # 18-question paper evaluation & trap benchmark
 ├── pyproject.toml                         # Python package metadata and dependencies
 ├── start.sh                               # One-command web server launcher
 ├── .env.example                           # Reference environment configuration

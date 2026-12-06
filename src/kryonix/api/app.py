@@ -214,13 +214,16 @@ async def get_run_details(run_id: str):
     execution_log = load_text("execution.log") or ""
 
     # Compute provenance graph & deterministic support scores dynamically for older runs
-    if not graph and (sources or evidence or claims):
+    needs_graph = not graph or "off_topic_rate" not in (graph.get("metrics") or {})
+    if needs_graph and (sources or evidence or claims):
         try:
             src_objs = [Source(**s) for s in sources]
             ev_objs = [Evidence(**e) for e in evidence]
             cl_objs = [Claim(**c) for c in claims]
             v_objs = [VerificationResult(**v) for v in verifications]
-            graph = build_provenance_graph(src_objs, ev_objs, cl_objs, v_objs)
+            graph = build_provenance_graph(
+                src_objs, ev_objs, cl_objs, v_objs, question=metadata.get("research_question", "")
+            )
             sources = [s.model_dump(mode="json") for s in src_objs]
             evidence = [e.model_dump(mode="json") for e in ev_objs]
             claims = [c.model_dump(mode="json") for c in cl_objs]

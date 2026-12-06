@@ -112,11 +112,59 @@ def _resolve_claim_evidence(
     return matches
 
 
+_QUESTION_STOPWORDS = frozenset({
+    "what", "which", "where", "when", "whom", "whose", "does", "have", "been", "with",
+    "from", "that", "this", "these", "those", "into", "about", "under", "over", "between",
+    "versus", "effects", "effect", "clinical", "trial", "trials", "peer", "reviewed",
+    "benchmarks", "benchmark", "production", "published", "evidence", "empirical",
+    "improve", "improves", "proving", "prove", "evaluating", "study", "studies",
+})
+
+
+def _extract_topic_terms(question: str) -> list[str]:
+    """Extract meaningful domain terms from the research question."""
+    return [
+        t for t in re.findall(r"[a-z0-9]+", question.lower())
+        if (len(t) >= 3 or t.isdigit()) and t not in _QUESTION_STOPWORDS
+    ]
+
+
+def compute_question_relevance(
+    question: str,
+    claim: Claim,
+    linked_sources: list[Source],
+    linked_evidence: list[Evidence],
+) -> tuple[float, bool]:
+    """Check in pure Python whether the claim/sources actually address the research question.
+
+    Returns (relevance_factor in [0.25, 1.0], is_off_topic).
+    """
+    terms = _extract_topic_terms(question)
+    if not terms:
+        return 1.0, False
+
+    corpus_parts = [claim.statement]
+    corpus_parts.extend(s.title for s in linked_sources if s.title)
+    corpus_parts.extend(e.quote for e in linked_evidence if e.quote)
+    haystack = _normalize_text(" ".join(corpus_parts))
+
+    unique_terms = set(terms)
+    matched = sum(1 for t in unique_terms if re.search(rf"\b{re.escape(t)}\b", haystack))
+
+    if matched == 0:
+        return 0.25, True
+    if matched == 1 and len(unique_terms) >= 4:
+        return 0.75, False
+    return 1.0, False
+
+
 def build_provenance_graph(
     sources: list[Source],
     evidence: list[Evidence],
     claims: list[Claim],
     verifications: list[VerificationResult],
+    *,
+    question: str = "",
 ) -> dict[str, Any]:
     """Compute deterministic Support Scores and assemble the Claim-Evidence Provenance Graph."""
     ground_evidence_quotes(sources, evidence)
@@ -168,6 +216,7 @@ def build_provenance_graph(
 
     corroborated_claims = 0
     single_source_claims = 0
+    off_topic_claims = 0
     support_scores: list[float] = []
     claim_sources_map: dict[str, set[str]] = {}
 
@@ -210,12 +259,22 @@ def build_provenance_graph(
         max_auth = max((_source_authority(src_map[sid]) for sid in distinct_sources), default=0.0)
         authority_pts = round(max_auth, 3)
 
-        total_score = round(min(1.0, max(0.0, verdict_base + quote_grounding_pts + corroboration_pts + authority_pts)), 3)
+        linked_src_objs = [src_map[sid] for sid in distinct_sources if sid in src_map]
+        linked_ev_objs = [ev for _, ev in linked_ev]
+        rel_factor, is_off_topic = compute_question_relevance(
+            question, claim, linked_src_objs, linked_ev_objs
+        )
+        if is_off_topic:
+            off_topic_claims += 1
+
+        raw_score = min(1.0, max(0.0, verdict_base + quote_grounding_pts + corroboration_pts + authority_pts))
+        total_score = round(raw_score * rel_factor, 3)
         breakdown = {
             "verdict_base": verdict_base,
             "quote_grounding": quote_grounding_pts,
             "corroboration": corroboration_pts,
             "source_authority": authority_pts,
+            "question_relevance": rel_factor,
         }
 
         claim.confidence = total_score
@@ -234,6 +293,7 @@ def build_provenance_graph(
             "status": status,
             "support_score": total_score,
             "score_breakdown": breakdown,
+            "off_topic": is_off_topic,
             "source_count": num_sources,
             "evidence_count": len(linked_ev),
         })
@@ -269,6 +329,7 @@ def build_provenance_graph(
         "verbatim_quote_rate": round(verbatim_ev / total_ev, 3) if total_ev else 0.0,
         "corroboration_rate": round(corroborated_claims / total_cl, 3) if total_cl else 0.0,
         "single_source_rate": round(single_source_claims / total_cl, 3) if total_cl else 0.0,
+        "off_topic_rate": round(off_topic_claims / total_cl, 3) if total_cl else 0.0,
         "supported_rate": round(supported_cl / total_cl, 3) if total_cl else 0.0,
         "avg_support_score": round(sum(support_scores) / len(support_scores), 3) if support_scores else 0.0,
     }
