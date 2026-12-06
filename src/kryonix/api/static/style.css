@@ -874,6 +874,33 @@ body {
   flex-direction: column;
   gap: 12px;
   margin-top: 14px;
+  max-height: 68vh;
+  overflow-y: auto;
+  padding-right: 8px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(56, 189, 248, 0.4) rgba(15, 23, 42, 0.5);
+}
+
+.sources-list::-webkit-scrollbar,
+.evidence-list::-webkit-scrollbar {
+  width: 7px;
+}
+
+.sources-list::-webkit-scrollbar-track,
+.evidence-list::-webkit-scrollbar-track {
+  background: rgba(15, 23, 42, 0.45);
+  border-radius: 999px;
+}
+
+.sources-list::-webkit-scrollbar-thumb,
+.evidence-list::-webkit-scrollbar-thumb {
+  background: rgba(56, 189, 248, 0.35);
+  border-radius: 999px;
+}
+
+.sources-list::-webkit-scrollbar-thumb:hover,
+.evidence-list::-webkit-scrollbar-thumb:hover {
+  background: rgba(0, 240, 255, 0.6);
 }
 
 .source-item, .evidence-item {
