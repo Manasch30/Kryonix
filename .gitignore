@@ -42,7 +42,10 @@ htmlcov/
 
 # Private project docs & spec files
 INFERENCE.md
+INFERENCE_*.md
 KRYONIX_PHASE_1_PROJECT_SPEC.md
 CRYONIX_PHASE_1_PROJECT_SPEC.md
 *PROJECT_SPEC*.md
 EVALUATION_QUESTIONS.md
+scripts/run_benchmark.py
+tests/unit/test_benchmark_runner.py
