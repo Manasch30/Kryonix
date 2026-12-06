@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/static/style.css?v=20261206f">
+  <link rel="stylesheet" href="/static/style.css?v=20261206g">
 </head>
 <body>
   <div class="app-layout">
@@ -76,6 +76,13 @@
                 <option value="fast">Fast (Rapid Scan)</option>
                 <option value="deep">Deep (Comprehensive)</option>
               </select>
+              <input
+                type="password"
+                id="live-access-key-input"
+                class="access-key-input hidden"
+                placeholder="Live Mode Passcode"
+                autocomplete="off"
+              />
               <button id="btn-start-research" class="btn-primary">
                 <span class="btn-text">Execute Multi-Agent Research</span>
                 <span class="btn-spinner"></span>
@@ -521,6 +528,6 @@
     </main>
   </div>
 
-  <script src="/static/app.js?v=20261206d"></script>
+  <script src="/static/app.js?v=20261206g"></script>
 </body>
 </html>

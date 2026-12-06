@@ -6,6 +6,30 @@ document.addEventListener("DOMContentLoaded", () => {
   const pastRunsSelect = document.getElementById("past-runs-select");
   const modeMockLabel = document.getElementById("mode-mock-label");
   const modeLiveLabel = document.getElementById("mode-live-label");
+  const accessKeyInput = document.getElementById("live-access-key-input");
+
+  let requiresLivePasscode = false;
+  if (accessKeyInput) {
+    const savedKey = sessionStorage.getItem("kryonix_live_key");
+    if (savedKey) accessKeyInput.value = savedKey;
+    accessKeyInput.addEventListener("input", () => {
+      sessionStorage.setItem("kryonix_live_key", accessKeyInput.value);
+    });
+  }
+
+  async function checkBackendHealth() {
+    try {
+      const res = await fetch("/health");
+      if (!res.ok) return;
+      const health = await res.json();
+      requiresLivePasscode = Boolean(health.requires_live_passcode);
+      if (accessKeyInput) {
+        accessKeyInput.classList.toggle("hidden", !requiresLivePasscode);
+      }
+    } catch (e) {
+      console.warn("Health check failed:", e);
+    }
+  }
 
   const progressBanner = document.getElementById("live-progress-banner");
   const bannerStageText = document.getElementById("banner-stage-text");
@@ -542,6 +566,13 @@ document.addEventListener("DOMContentLoaded", () => {
 
     const selectedMode = document.querySelector('input[name="research-mode"]:checked').value;
     const selectedDepth = depthSelect.value;
+    const providedAccessKey = accessKeyInput ? accessKeyInput.value.trim() : "";
+
+    if (selectedMode === "live" && requiresLivePasscode && !providedAccessKey) {
+      alert("This deployment requires a Live Mode Passcode. Enter it or switch to Mock mode.");
+      if (accessKeyInput) accessKeyInput.focus();
+      return;
+    }
 
     btnStartResearch.disabled = true;
     btnStartResearch.classList.add("loading");
@@ -571,6 +602,7 @@ document.addEventListener("DOMContentLoaded", () => {
           question: question,
           mode: selectedMode,
           depth: selectedDepth,
+          access_key: providedAccessKey || null,
         }),
       });
 
@@ -674,6 +706,7 @@ document.addEventListener("DOMContentLoaded", () => {
           statement: claim,
           quote: evidence,
           mode: mode,
+          access_key: accessKeyInput ? accessKeyInput.value.trim() || null : null,
         }),
       });
 
@@ -736,5 +769,6 @@ document.addEventListener("DOMContentLoaded", () => {
     return String(text).replace(/[&<>"']/g, m => map[m]);
   }
 
+  checkBackendHealth();
   loadPastRuns();
 });

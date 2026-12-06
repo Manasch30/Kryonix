@@ -1,0 +1,24 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "buildCommand": "",
+  "outputDirectory": "src/kryonix/api/static",
+  "rewrites": [
+    {
+      "source": "/api/:path*",
+      "destination": "https://kryonix-api.onrender.com/api/:path*"
+    },
+    {
+      "source": "/health",
+      "destination": "https://kryonix-api.onrender.com/health"
+    },
+    {
+      "source": "/static/:path*",
+      "destination": "/:path*"
+    },
+    {
+      "source": "/",
+      "destination": "/index.html"
+    }
+  ]
+}

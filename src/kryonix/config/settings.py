@@ -68,9 +68,19 @@ class KryonixSettings(BaseSettings):
     max_concurrency: int = Field(default=3, alias="MAX_CONCURRENCY")
     max_run_seconds: int = Field(default=120, alias="MAX_RUN_SECONDS")
 
-    # Paths & Logging
+    # Paths, Logging & Deployment Security
     runs_dir: Path = Field(default=Path("./runs"), alias="RUNS_DIR")
     log_level: str = Field(default="INFO", alias="LOG_LEVEL")
+    live_access_key: str | None = Field(
+        default=None,
+        alias="LIVE_ACCESS_KEY",
+        description="Optional passcode required for live mode on public deployments",
+    )
+    cors_origins: str = Field(
+        default="*",
+        alias="CORS_ORIGINS",
+        description="Comma-separated allowed CORS origins for separated frontend/backend hosting",
+    )
 
     @model_validator(mode="after")
     def validate_provider_keys(self) -> "KryonixSettings":

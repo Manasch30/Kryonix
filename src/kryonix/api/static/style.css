@@ -1816,3 +1816,23 @@ a.evidence-source.citation-link:hover {
     transform: rotate(90deg);
   }
 }
+
+.access-key-input {
+  background: var(--bg-surface);
+  border: 1px solid rgba(251, 191, 36, 0.35);
+  color: var(--text-main);
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  font-size: 0.84rem;
+  font-family: var(--font-mono);
+  width: 185px;
+  outline: none;
+}
+
+.access-key-input:focus {
+  border-color: var(--cyan);
+}
+
+.access-key-input.hidden {
+  display: none;
+}

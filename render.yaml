@@ -1,0 +1,27 @@
+services:
+  - type: web
+    name: kryonix-api
+    runtime: python
+    plan: free
+    buildCommand: pip install --upgrade pip && pip install .
+    startCommand: PYTHONPATH=src uvicorn kryonix.api.app:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: KRYONIX_MODE
+        value: live
+      - key: KRYONIX_DEPTH
+        value: standard
+      - key: LLM_PROVIDER
+        value: agentrouter
+      - key: AGENTROUTER_BASE_URL
+        value: https://api.agentrouter.org/v1
+      - key: PLANNER_MODEL
+        value: deepseek-v4.1-flash
+      - key: RESEARCHER_MODEL
+        value: deepseek-v4.1-flash
+      - key: VERIFIER_MODEL
+        value: deepseek-v4.1-flash
+      - key: AGENTROUTER_API_KEY
+        sync: false
+      - key: LIVE_ACCESS_KEY
+        sync: false

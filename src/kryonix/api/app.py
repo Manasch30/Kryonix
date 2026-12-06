@@ -1,10 +1,12 @@
 import asyncio
 import json
+import secrets
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, Header, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -27,6 +29,16 @@ app = FastAPI(
     description="Multi-Agent Deep Research & Fact-Verification Web Engine",
 )
 
+_settings = get_settings()
+_allowed_origins = [o.strip() for o in _settings.cors_origins.split(",") if o.strip()] or ["*"]
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=_allowed_origins,
+    allow_credentials=_allowed_origins != ["*"],
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
 STATIC_DIR = Path(__file__).parent / "static"
 STATIC_DIR.mkdir(parents=True, exist_ok=True)
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
@@ -41,6 +53,7 @@ class ResearchRequest(BaseModel):
     question: str = Field(..., min_length=3)
     mode: str = "mock"
     depth: str = "standard"
+    access_key: str | None = None
 
 
 class VerifyClaimRequest(BaseModel):
@@ -49,6 +62,18 @@ class VerifyClaimRequest(BaseModel):
     location: str | None = "Source Passage"
     source_title: str | None = "Reference Document"
     mode: str = "mock"
+    access_key: str | None = None
+
+
+def _enforce_live_access(mode: str, provided_key: str | None) -> None:
+    """Protect upstream LLM credits when LIVE_ACCESS_KEY is configured."""
+    settings = get_settings()
+    if mode == "live" and settings.live_access_key:
+        if not provided_key or not secrets.compare_digest(provided_key, settings.live_access_key):
+            raise HTTPException(
+                status_code=403,
+                detail="Live mode requires a valid access passcode. Enter it or switch to Mock mode.",
+            )
 
 
 @app.get("/", response_class=HTMLResponse)
@@ -68,6 +93,7 @@ async def health_check():
         "version": "0.1.0",
         "mode": settings.kryonix_mode,
         "depth": settings.kryonix_depth,
+        "requires_live_passcode": bool(settings.live_access_key),
         "models": {
             "planner": settings.planner_model,
             "researcher": settings.researcher_model,
@@ -217,8 +243,12 @@ async def get_run_details(run_id: str):
 
 
 @app.post("/api/v1/research")
-async def start_research(req: ResearchRequest):
+async def start_research(
+    req: ResearchRequest,
+    x_kryonix_key: str | None = Header(default=None),
+):
     """Launch non-blocking background research task and return immediately."""
+    _enforce_live_access(req.mode, req.access_key or x_kryonix_key)
     run_id = f"run_{datetime.now(timezone.utc).strftime('%Y%m%d_%H%M%S')}_{uuid.uuid4().hex[:6]}"
 
     RUN_STATUS[run_id] = {
@@ -274,8 +304,12 @@ async def start_research(req: ResearchRequest):
 
 
 @app.post("/api/v1/verify")
-async def verify_custom_claim(req: VerifyClaimRequest):
+async def verify_custom_claim(
+    req: VerifyClaimRequest,
+    x_kryonix_key: str | None = Header(default=None),
+):
     """Standalone Fact-Verification Endpoint to test claim validation logic directly."""
+    _enforce_live_access(req.mode, req.access_key or x_kryonix_key)
     settings = get_settings()
     budget = BudgetManager(max_verification_calls=10, max_run_seconds=60)
 
