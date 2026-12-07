@@ -10,18 +10,20 @@ services:
       - key: KRYONIX_MODE
         value: live
       - key: KRYONIX_DEPTH
-        value: standard
+        value: economic
       - key: LLM_PROVIDER
-        value: agentrouter
+        value: gemini
       - key: AGENTROUTER_BASE_URL
-        value: https://api.agentrouter.org/v1
+        value: https://generativelanguage.googleapis.com/v1beta/openai
       - key: PLANNER_MODEL
-        value: deepseek-v4.1-flash
+        value: gemini-3.5-flash-lite
       - key: RESEARCHER_MODEL
-        value: deepseek-v4.1-flash
+        value: gemini-3.5-flash-lite
       - key: VERIFIER_MODEL
-        value: deepseek-v4.1-flash
-      - key: AGENTROUTER_API_KEY
+        value: gemini-3-flash-preview
+      - key: MAX_RUN_SECONDS
+        value: "300"
+      - key: GEMINI_API_KEY
         sync: false
       - key: LIVE_ACCESS_KEY
         sync: false

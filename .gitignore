@@ -43,6 +43,8 @@ htmlcov/
 # Private project docs & spec files
 INFERENCE.md
 INFERENCE_*.md
+PHASE_2_*.md
+BENCHMARK_*.md
 KRYONIX_PHASE_1_PROJECT_SPEC.md
 CRYONIX_PHASE_1_PROJECT_SPEC.md
 *PROJECT_SPEC*.md

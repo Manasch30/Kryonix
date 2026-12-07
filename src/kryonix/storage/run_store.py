@@ -25,6 +25,7 @@ class RunStore:
             "created_at": ctx.created_at.isoformat(),
             "updated_at": ctx.updated_at.isoformat(),
             "error_message": ctx.error_message,
+            "warnings": ctx.warnings,
             "budget_summary": ctx.budget_summary,
         }
         with open(run_folder / "run_metadata.json", "w") as f:

@@ -18,15 +18,23 @@ class AgentRouterError(Exception):
 class AgentRouterProvider:
     """Production AgentRouter adapter with backoff and client verification (Sections 6 & 65)."""
 
-    def __init__(self, settings: KryonixSettings | None = None):
+    def __init__(
+        self,
+        settings: KryonixSettings | None = None,
+        *,
+        api_key: str | None = None,
+        base_url: str | None = None,
+    ):
         self.settings = settings or get_settings()
-        self.api_key = (self.settings.agentrouter_api_key or "").strip().strip('"').strip("'")
-        self.base_url = self.settings.agentrouter_base_url.strip().strip('"').strip("'").rstrip("/")
+        raw_key = api_key or self.settings.agentrouter_api_key or self.settings.gemini_api_key or ""
+        self.api_key = raw_key.strip().strip('"').strip("'")
+        raw_url = base_url or self.settings.agentrouter_base_url
+        self.base_url = raw_url.strip().strip('"').strip("'").rstrip("/")
         if not self.api_key:
-            raise ValueError("AGENTROUTER_API_KEY is not set.")
+            raise ValueError("AGENTROUTER_API_KEY or GEMINI_API_KEY is not set.")
 
-        # Approved User-Agent to satisfy AgentRouter WAF/gateway verification
-        self.user_agent = "RooCode/0.15.0"
+        # Use RooCode User-Agent only for AgentRouter WAF; standard User-Agent elsewhere
+        self.user_agent = "RooCode/0.15.0" if "agentrouter" in self.base_url.lower() else "Kryonix/0.1.0"
 
     async def generate(
         self,
@@ -61,7 +69,7 @@ class AgentRouterProvider:
 
         for attempt in range(max_retries + 1):
             try:
-                async with httpx.AsyncClient(timeout=45.0, follow_redirects=True) as client:
+                async with httpx.AsyncClient(timeout=75.0, follow_redirects=True) as client:
                     resp = await client.post(url, headers=headers, json=payload)
 
                 if resp.status_code == 200:

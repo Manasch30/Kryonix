@@ -90,6 +90,9 @@ class TerminalLogger:
         details = [f"{badge} {statement}", f"{DIM}Reason: {short_reason}{RESET}"]
         self.log_event("Verifier", f"Evaluated {claim_id}:", details=details)
 
+    def log_warning(self, stage: str, message: str, details: list[str] | None = None):
+        self.log_event(stage, f"WARNING: {message}", level="ERROR", details=details)
+
     def log_budget_summary(self, budget_summary: dict[str, Any]):
         usage = budget_summary.get("usage", {})
         details = [

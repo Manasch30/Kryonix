@@ -62,3 +62,18 @@ def test_api_health_endpoint():
     data = resp.json()
     assert data["status"] == "healthy"
     assert "planner" in data["models"]
+
+    root = client.get("/")
+    assert root.status_code == 200
+    assert "run-warnings-banner" in root.text
+    assert "100,000 chars" in root.text
+
+    js = client.get("/static/app.js")
+    assert js.status_code == 200
+    assert "renderRunWarnings" in js.text
+    assert "renderPipeTableHtml" in js.text
+
+    css = client.get("/static/style.css")
+    assert css.status_code == 200
+    assert ".run-warnings-banner" in css.text
+    assert ".md-table" in css.text

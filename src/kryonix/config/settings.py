@@ -27,7 +27,7 @@ class KryonixSettings(BaseSettings):
     )
 
     # LLM Gateway Configuration (Section 6)
-    llm_provider: Literal["mock", "agentrouter", "codecraft"] = Field(
+    llm_provider: Literal["mock", "agentrouter", "gemini", "openai", "codecraft"] = Field(
         default="mock",
         alias="LLM_PROVIDER",
     )
@@ -35,9 +35,28 @@ class KryonixSettings(BaseSettings):
         default=None,
         alias="AGENTROUTER_API_KEY",
     )
+    gemini_api_key: str | None = Field(
+        default=None,
+        alias="GEMINI_API_KEY",
+    )
     agentrouter_base_url: str = Field(
-        default="https://api.agentrouter.org/v1",
+        default="https://generativelanguage.googleapis.com/v1beta/openai",
         alias="AGENTROUTER_BASE_URL",
+    )
+    extractor_base_url: str | None = Field(
+        default=None,
+        alias="EXTRACTOR_BASE_URL",
+        description="Optional dedicated OpenAI-compat base URL for EvidenceAgent extraction",
+    )
+    extractor_api_key: str | None = Field(
+        default=None,
+        alias="EXTRACTOR_API_KEY",
+        description="Optional dedicated API key for EvidenceAgent extraction",
+    )
+    openalex_api_key: str | None = Field(
+        default=None,
+        alias="OPENALEX_API_KEY",
+        description="Optional OpenAlex API key ($1/day free budget vs shared IP pool)",
     )
 
     # 3-Model Allocation Strategy (Section 6.2 & 66A.3)
@@ -84,9 +103,10 @@ class KryonixSettings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_provider_keys(self) -> "KryonixSettings":
-        if self.kryonix_mode == "live" and self.llm_provider == "agentrouter":
-            if not self.agentrouter_api_key or self.agentrouter_api_key == "your_agentrouter_api_key_here":
-                raise ValueError("AGENTROUTER_API_KEY is required in live mode when using agentrouter")
+        if self.kryonix_mode == "live" and self.llm_provider in ("agentrouter", "gemini", "openai"):
+            key = self.agentrouter_api_key or self.gemini_api_key
+            if not key or key == "your_agentrouter_api_key_here":
+                raise ValueError("AGENTROUTER_API_KEY or GEMINI_API_KEY is required in live mode")
         return self
 
 

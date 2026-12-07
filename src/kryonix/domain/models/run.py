@@ -31,6 +31,7 @@ class RunContext(BaseModel):
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     updated_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     error_message: str | None = None
+    warnings: list[str] = Field(default_factory=list)
 
     plan: ResearchPlan | None = None
     sources: list[Source] = Field(default_factory=list)

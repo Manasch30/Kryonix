@@ -316,7 +316,7 @@ async def verify_custom_claim(
     settings = get_settings()
     budget = BudgetManager(max_verification_calls=10, max_run_seconds=60)
 
-    if req.mode == "live" and settings.agentrouter_api_key:
+    if req.mode == "live" and (settings.agentrouter_api_key or settings.gemini_api_key):
         llm = AgentRouterProvider(settings=settings)
     else:
         llm = MockLLMProvider()

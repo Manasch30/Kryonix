@@ -27,7 +27,7 @@ DEPTH_PROFILES: dict[str, dict[str, int | bool]] = {
     "economic": {
         "max_subquestions": 3,
         "sources_per_subq": 2,
-        "extract_chars": 3500,
+        "extract_chars": 4500,
         "max_claims": 5,
         "use_bm25": True,
         "batch_evidence": True,
@@ -78,7 +78,7 @@ class ResearchOrchestrator:
 
     def _resolve_providers(self, mode: str) -> tuple[LLMProvider, SearchProvider, SourceFetchProvider]:
         """Resolve LLM, Search, and Source fetchers dynamically based on mode (live vs mock)."""
-        is_live = mode == "live" or (mode == "hybrid" and self.settings.llm_provider == "agentrouter")
+        is_live = mode == "live" or (mode == "hybrid" and self.settings.llm_provider in ("agentrouter", "gemini", "openai"))
 
         # LLM
         if self.llm_provider is not None:
@@ -92,7 +92,7 @@ class ResearchOrchestrator:
         if self.search_provider is not None:
             search = self.search_provider
         elif is_live:
-            search = DuckDuckGoSearchProvider()
+            search = DuckDuckGoSearchProvider(openalex_api_key=self.settings.openalex_api_key)
         else:
             search = MockSearchProvider()
 
@@ -105,6 +105,24 @@ class ResearchOrchestrator:
             fetcher = MockSourceFetchProvider()
 
         return llm, search, fetcher
+
+    def _resolve_extractor_llm(self, mode: str, primary_llm: LLMProvider) -> LLMProvider:
+        """Route EvidenceAgent to a fast non-reasoning model while keeping reasoning for Verifier/Planner."""
+        if self.llm_provider is not None or mode != "live":
+            return primary_llm
+        ext_url = self.settings.extractor_base_url
+        ext_key = self.settings.extractor_api_key
+        if not ext_url and self.settings.gemini_api_key and self.settings.agentrouter_api_key:
+            ext_url = "https://generativelanguage.googleapis.com/v1beta/openai"
+        if ext_url and "generativelanguage.googleapis.com" in ext_url.lower() and not ext_key:
+            ext_key = self.settings.gemini_api_key
+        if ext_url or ext_key:
+            return AgentRouterProvider(
+                settings=self.settings,
+                api_key=ext_key or self.settings.gemini_api_key or self.settings.agentrouter_api_key,
+                base_url=ext_url or self.settings.agentrouter_base_url,
+            )
+        return primary_llm
 
     async def execute(
         self,
@@ -120,6 +138,7 @@ class ResearchOrchestrator:
         effective_mode = mode or self.settings.kryonix_mode
         effective_depth = depth or self.settings.kryonix_depth
         llm, search, fetcher = self._resolve_providers(effective_mode)
+        extractor_llm = self._resolve_extractor_llm(effective_mode, llm)
 
         run_id = run_id or f"run_{datetime.now(timezone.utc).strftime('%Y%m%d_%H%M%S')}_{uuid.uuid4().hex[:6]}"
         run_dir = self.settings.runs_dir / run_id
@@ -169,7 +188,7 @@ class ResearchOrchestrator:
         evidence_agent = EvidenceAgent(
             name="EvidenceAgent",
             role_description="Extract compact evidence and claims",
-            llm=llm,
+            llm=extractor_llm,
             budget=budget,
             model_name=self.settings.researcher_model,
         )
@@ -215,7 +234,15 @@ class ResearchOrchestrator:
             for subq in plan.subquestions:
                 sub_sources = await researcher.research_subquestion(subq, existing_urls, limit=sources_per_subq)
                 ctx.sources.extend(sub_sources)
+                for w in getattr(researcher, "last_warnings", []) or []:
+                    if w not in ctx.warnings:
+                        ctx.warnings.append(w)
+                        logger.log_warning("Researcher", w)
                 logger.log_sources_found(subq.id, sub_sources)
+            if not ctx.sources:
+                msg = "CRITICAL: Zero accessible sources were retrieved across all subquestions."
+                ctx.warnings.append(msg)
+                logger.log_warning("Researcher", msg)
             if on_step:
                 on_step("researching", "completed")
 
@@ -240,6 +267,10 @@ class ResearchOrchestrator:
                     )
                     ctx.evidence.extend(ev_list)
                     ctx.claims.extend(cl_list)
+                    for w in getattr(evidence_agent, "last_warnings", []) or []:
+                        if w not in ctx.warnings:
+                            ctx.warnings.append(w)
+                            logger.log_warning("Evidence", w)
                     logger.log_evidence_extracted(f"batch-{idx + 1}", len(ev_list), len(cl_list))
             else:
                 for subq in plan.subquestions:
@@ -254,7 +285,16 @@ class ResearchOrchestrator:
                     )
                     ctx.evidence.extend(ev_list)
                     ctx.claims.extend(cl_list)
+                    for w in getattr(evidence_agent, "last_warnings", []) or []:
+                        if w not in ctx.warnings:
+                            ctx.warnings.append(w)
+                            logger.log_warning("Evidence", w)
                     logger.log_evidence_extracted(subq.id, len(ev_list), len(cl_list))
+            if not ctx.evidence:
+                msg = "CRITICAL: Zero evidence snippets could be extracted; downstream report cannot establish claims."
+                if msg not in ctx.warnings:
+                    ctx.warnings.append(msg)
+                    logger.log_warning("Evidence", msg)
             if on_step:
                 on_step("evidence_extraction", "completed")
 
@@ -291,6 +331,10 @@ class ResearchOrchestrator:
             if on_step:
                 on_step("verification", "started")
             verifications = await verifier.verify(ctx.claims, ctx.evidence)
+            for w in getattr(verifier, "last_warnings", []) or []:
+                if w not in ctx.warnings:
+                    ctx.warnings.append(w)
+                    logger.log_warning("Verifier", w)
             ctx.verifications.extend(verifications)
             ctx.provenance_graph = build_provenance_graph(
                 ctx.sources, ctx.evidence, ctx.claims, ctx.verifications, question=question
@@ -318,7 +362,12 @@ class ResearchOrchestrator:
                 evidence=ctx.evidence,
                 claims=ctx.claims,
                 verifications=ctx.verifications,
+                run_warnings=ctx.warnings,
             )
+            for w in getattr(reporter, "last_warnings", []) or []:
+                if w not in ctx.warnings:
+                    ctx.warnings.append(w)
+                    logger.log_warning("Reporter", w)
             ctx.report = report
             ctx.status = "completed"
             logger.log_event("Reporter", f"Synthesized report with {len(report.findings)} findings & citations")

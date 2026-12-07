@@ -136,3 +136,51 @@ def test_question_relevance_gate_penalizes_off_topic_claims():
     assert graph["metrics"]["off_topic_rate"] == 1.0
     assert verif.support_score < 0.30
     assert verif.score_breakdown["question_relevance"] == 0.25
+
+
+def test_corroboration_requires_grounded_supporting_sources_and_credits_verifier_links():
+    s1 = Source(
+        source_id="src_1",
+        url="https://pmc.ncbi.nlm.nih.gov/articles/PMC1/",
+        canonical_url="https://pmc.ncbi.nlm.nih.gov/articles/PMC1/",
+        title="Trial 1",
+        source_type="paper",
+        full_content="Creatine reduced sleep-deprivation cognitive decline by 12%.",
+    )
+    s2 = Source(
+        source_id="src_2",
+        url="https://pmc.ncbi.nlm.nih.gov/articles/PMC2/",
+        canonical_url="https://pmc.ncbi.nlm.nih.gov/articles/PMC2/",
+        title="Trial 2",
+        source_type="paper",
+        full_content="Single-dose creatine improved processing speed during sleep deprivation.",
+    )
+    s3 = Source(
+        source_id="src_3",
+        url="https://pmc.ncbi.nlm.nih.gov/articles/PMC3/",
+        canonical_url="https://pmc.ncbi.nlm.nih.gov/articles/PMC3/",
+        title="Trial 3",
+        source_type="paper",
+        full_content="Creatine showed no significant cognitive improvement over placebo.",
+    )
+
+    ev1 = Evidence(evidence_id="ev_001", source_id="src_1", quote="Creatine reduced sleep-deprivation cognitive decline by 12%.", subquestion_id="sq-1", supports_claims=["claim_001"])
+    ev2 = Evidence(evidence_id="ev_002", source_id="src_2", quote="Single-dose creatine improved processing speed during sleep deprivation.", subquestion_id="sq-3", supports_claims=[])
+    ev3 = Evidence(evidence_id="ev_003", source_id="src_3", quote="Creatine showed no significant cognitive improvement over placebo.", subquestion_id="sq-2", supports_claims=["claim_002"])
+    ev4_ungrounded = Evidence(evidence_id="ev_004", source_id="src_2", quote="Completely fabricated quote absent from Trial 2.", subquestion_id="sq-2", supports_claims=["claim_002"])
+
+    # Case 1: Cross-subquestion corroboration discovered by Verifier (ev_001 in sq-1 + ev_002 in sq-3) -> corroborated (+0.15)
+    c1 = Claim(claim_id="claim_001", statement="Creatine improves cognition under sleep deprivation.", subquestion_id="sq-1", source_ids=["src_1"], evidence_ids=["ev_001"])
+    v1 = VerificationResult(claim_id="claim_001", status="supported", evidence_ids=["ev_001", "ev_002"], reason="Both trials confirm.")
+
+    # Case 2: 1 grounded supporting source (ev_001) + 1 contradicting source (ev_003) + 1 ungrounded quote (ev_004) -> NOT corroborated (+0.05)
+    c2 = Claim(claim_id="claim_002", statement="Creatine improves cognition under sleep deprivation universally.", subquestion_id="sq-2", source_ids=["src_1", "src_2"], evidence_ids=["ev_001", "ev_004"])
+    v2 = VerificationResult(claim_id="claim_002", status="mixed", evidence_ids=["ev_001", "ev_004"], contradicting_evidence_ids=["ev_003"], reason="Mixed across trials.")
+
+    graph = build_provenance_graph([s1, s2, s3], [ev1, ev2, ev3, ev4_ungrounded], [c1, c2], [v1, v2])
+
+    assert v1.score_breakdown["corroboration"] == 0.15
+    assert v2.score_breakdown["corroboration"] == 0.05
+    assert graph["metrics"]["corroboration_rate"] == 0.5
+    assert graph["metrics"]["single_source_rate"] == 0.5
+    assert any(e["relation"] == "CONTRADICTS" and e["target"] == "claim_002" for e in graph["edges"])

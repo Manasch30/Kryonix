@@ -17,14 +17,25 @@ def _tokenize(text: str) -> list[str]:
     return [t for t in re.findall(r"[a-z0-9]+", text.lower()) if len(t) > 2 and t not in _STOPWORDS]
 
 
+_QUANT_STAT_RE = re.compile(
+    r"\b\d+(?:\.\d+)?\s*(?:%|ms|us|µs|s|tps|tx/s|ops/s|req/s|gb|mb|kb|qps)\b"
+    r"|\b[pn]\s*[<≤=>]\s*0?\.\d+\b|\b2f\s*\+\s*1\b|\b3f\s*\+\s*1\b|O\(n\^?2\)",
+    re.IGNORECASE,
+)
+
+
 def _extract_hybrid_bm25(text: str, query: str, max_chars: int = 4500) -> str:
-    """Anchor Title/Abstract (first 1,000 chars) + rank remaining paragraphs via BM25 (0 LLM tokens)."""
+    """Anchor Title/Abstract (first 1,000 chars) + rank remaining paragraphs/tables via BM25 (0 LLM tokens)."""
     if not text or len(text) <= max_chars:
         return text
 
     anchor = text[:1000].strip()
     body = text[1000:]
-    raw_paras = [p.strip() for p in re.split(r"\n{2,}", body) if len(p.strip()) >= 80]
+    raw_paras = [
+        p.strip()
+        for p in re.split(r"\n{2,}", body)
+        if len(p.strip()) >= 75 or p.strip().startswith("[TABLE]")
+    ]
     if not raw_paras:
         return _extract_key_paper_sections(text, max_chars=max_chars)
 
@@ -56,17 +67,23 @@ def _extract_hybrid_bm25(text: str, query: str, max_chars: int = 4500) -> str:
             den = tf[q] + k1 * (1.0 - b + b * (dl / max(avgdl, 1.0)))
             score += idf * (num / den)
         if score > 0.0:
+            para = raw_paras[idx]
+            if para.startswith("[TABLE]"):
+                score *= 1.35
+            elif _QUANT_STAT_RE.search(para):
+                score *= 1.25
             scored.append((score, idx))
 
     if not scored:
         return _extract_key_paper_sections(text, max_chars=max_chars)
 
-    # Select top paragraphs within remaining budget, then restore document order
+    # Select top paragraphs/tables within remaining budget, then restore document order
     scored.sort(key=lambda x: x[0], reverse=True)
     budget_left = max_chars - len(anchor) - 20
     chosen_indices: list[int] = []
     for _, idx in scored:
-        para = raw_paras[idx][:1200]
+        limit_slice = 1800 if raw_paras[idx].startswith("[TABLE]") else 1200
+        para = raw_paras[idx][:limit_slice]
         if len(para) + 6 <= budget_left:
             chosen_indices.append(idx)
             budget_left -= len(para) + 6
@@ -77,19 +94,28 @@ def _extract_hybrid_bm25(text: str, query: str, max_chars: int = 4500) -> str:
         return _extract_key_paper_sections(text, max_chars=max_chars)
 
     chosen_indices.sort()
-    selected = [raw_paras[i][:1200] for i in chosen_indices]
+    selected = [
+        raw_paras[i][: (1800 if raw_paras[i].startswith("[TABLE]") else 1200)]
+        for i in chosen_indices
+    ]
     return (anchor + "\n\n...\n\n" + "\n\n".join(selected))[:max_chars]
 
 
 def _extract_key_paper_sections(text: str, max_chars: int = 4500) -> str:
-    """Extract Abstract/Intro + Results + Discussion/Conclusion rather than only the first N chars."""
+    """Extract Abstract/Intro + Evaluation/Results + Discussion/Conclusion rather than only the first N chars."""
     if not text or len(text) <= max_chars:
         return text
 
     chunks: list[str] = [text[:1200]]
     used = len(chunks[0])
 
-    for section_name, budget in (("results", 1800), ("discussion", 1000), ("conclusion", 500)):
+    for section_name, budget in (
+        ("evaluation", 1600),
+        ("results", 1600),
+        ("experiments", 1200),
+        ("discussion", 1000),
+        ("conclusion", 500),
+    ):
         match = re.search(rf"(?im)^(?:#+\s*)?{section_name}s?\b[:\s]*$", text)
         if not match:
             match = re.search(rf"(?i)\b{section_name}s?\b[:\s]{{1,3}}[A-Z]", text[1200:])
@@ -104,7 +130,7 @@ def _extract_key_paper_sections(text: str, max_chars: int = 4500) -> str:
                 used += len(snippet)
 
     if len(chunks) == 1:
-        # No explicit section headers found (e.g. Wikipedia): take start + middle
+        # No explicit section headers found (e.g. unstructured full text): take start + middle
         mid = len(text) // 2
         chunks.append(text[mid : mid + (max_chars - used)])
 
@@ -113,6 +139,10 @@ def _extract_key_paper_sections(text: str, max_chars: int = 4500) -> str:
 
 class EvidenceAgent(BaseAgent):
     """Extracts compact evidence snippets and atomic factual claims from sources (Section 5.3 & 13-14)."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.last_warnings: list[str] = []
 
     async def extract(
         self,
@@ -123,7 +153,9 @@ class EvidenceAgent(BaseAgent):
         max_chars: int = 4500,
         use_bm25: bool = True,
     ) -> tuple[list[Evidence], list[Claim]]:
+        self.last_warnings = []
         if not sources:
+            self.last_warnings.append(f"[{subquestion_id}] No sources provided to EvidenceAgent.")
             return [], []
 
         # Build concise summaries covering Intro, Results, and Discussion (or BM25 ranked paragraphs)
@@ -141,13 +173,20 @@ class EvidenceAgent(BaseAgent):
 
         system_prompt = (
             "You are the Kryonix Evidence Agent. Your responsibility is to analyze retrieved sources "
-            "(including Results and Discussion sections when present) and extract (1) compact verifiable "
-            "evidence snippets with exact quotes and locations, and (2) atomic factual claims supported by "
-            "those snippets. Output strict JSON conforming to this schema:\n"
+            "(including Preliminaries, Methods, Results, and Discussion sections when present) and extract "
+            "(1) compact verifiable evidence snippets with exact quotes and locations, and (2) atomic factual "
+            "claims supported by those snippets across ALL provided sources (prioritize quantitative benchmarks, "
+            "protocol rules/complexities, mechanisms, and explicit limitations—never stop after one abstract sentence "
+            "if substantive findings appear deeper in the Extract). Output strict JSON conforming to this schema:\n"
             "{\n"
             '  "evidence": [{"evidence_id": "ev_001", "source_id": "src_...", "quote": "...", "location": "...", "subquestion_id": "...", "supports_claims": ["claim_001"], "relevance": "high"}],\n'
             '  "claims": [{"claim_id": "claim_001", "statement": "...", "importance": "HIGH", "subquestion_id": "...", "source_ids": ["src_..."], "evidence_ids": ["ev_001"]}]\n'
-            "}"
+            "}\n"
+            "CRITICAL RULE FOR `quote`: Each `quote` MUST be copied EXACTLY character-for-character from the "
+            "provided Extract (1–2 concise contiguous sentences <= 350 chars, OR an exact `[TABLE]` header + relevant data row line(s)). When `[TABLE]` "
+            "rows or quantitative statistics (`ms`, `tx/s`, `%`, `O(N^2)`, `n=`) appear in the Extract, quote those exact "
+            "rows/values instead of only introductory prose. NEVER use '...' ellipses, NEVER stitch distant phrases, "
+            "and NEVER paraphrase inside `quote`."
         )
         user_prompt = f"Extract evidence and claims for subquestion {subquestion_id} from sources:\n{source_summaries}"
         raw_output = await self.call_llm(system_prompt, user_prompt, max_tokens=6000)
@@ -179,6 +218,9 @@ class EvidenceAgent(BaseAgent):
 
         # Fallback if model failed to extract anything
         if not ev_raw and sources:
+            self.last_warnings.append(
+                f"[{subquestion_id}] EvidenceAgent JSON parsing returned 0 items; degraded to source-excerpt fallback on {sources[0].source_id}."
+            )
             src = sources[0]
             snip = (src.content_snippet or src.full_content or "Source content available")[:250]
             ev_raw = [{

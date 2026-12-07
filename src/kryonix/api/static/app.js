@@ -90,6 +90,7 @@ document.addEventListener("DOMContentLoaded", () => {
       currentRunData = data;
 
       // Update UI Views
+      renderRunWarnings(data.metadata || {});
       renderVerificationMatrix(data.claims || [], data.verifications || []);
       renderReportMarkdown(data.report_markdown, data.metadata);
       renderSourcesAndEvidence(data.sources || [], data.evidence || []);
@@ -188,6 +189,63 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   }
 
+  function renderRunWarnings(meta) {
+    const banner = document.getElementById("run-warnings-banner");
+    if (!banner) return;
+    const warnings = Array.isArray(meta?.warnings) ? meta.warnings.slice() : [];
+    if (meta?.error_message) {
+      warnings.unshift(`Run failed: ${meta.error_message}`);
+    }
+    if (!warnings.length) {
+      banner.classList.add("hidden");
+      banner.innerHTML = "";
+      return;
+    }
+    const itemsHtml = warnings.map(w => `<li>${escapeHtml(w)}</li>`).join("");
+    banner.innerHTML = `
+      <div class="warnings-header">
+        <span class="warnings-badge">⚠ ${warnings.length} Pipeline Diagnostic${warnings.length > 1 ? "s" : ""}</span>
+        <span class="warnings-subtitle">Retrieval, parsing, or fallback gaps surfaced for this run</span>
+      </div>
+      <ul class="warnings-list">${itemsHtml}</ul>
+    `;
+    banner.classList.remove("hidden");
+  }
+
+  function formatInlineMarkdown(safeText) {
+    return safeText
+      .replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>')
+      .replace(/\*(.*?)\*/g, '<em>$1</em>')
+      .replace(/`([^`]+)`/g, '<code>$1</code>')
+      .replace(/\b((?:src|claim|ev)_[a-zA-Z0-9_-]+)\b/g, (match) => {
+        const kind = match.startsWith("claim_") ? "claim" : match.startsWith("src_") ? "src" : "ev";
+        return `<a href="#ref-${match}" class="citation-tag citation-link citation-${kind}" data-ref-id="${match}" title="Jump to ${match}">${match}</a>`;
+      });
+  }
+
+  function renderPipeTableHtml(pipeLines, captionText = "") {
+    const parsedRows = pipeLines
+      .map(line => line.trim())
+      .filter(line => line.startsWith("|"))
+      .filter(line => !/^\|[\s:|-]+\|?$/.test(line))
+      .map(line =>
+        line
+          .replace(/^\|/, "")
+          .replace(/\|$/, "")
+          .split("|")
+          .map(cell => cell.trim())
+      );
+
+    if (!parsedRows.length) return "";
+    const [headerRow, ...bodyRows] = parsedRows;
+    const capHtml = captionText ? `<caption class="md-table-caption">${formatInlineMarkdown(escapeHtml(captionText))}</caption>` : "";
+    const theadHtml = `<thead><tr>${headerRow.map(c => `<th scope="col">${formatInlineMarkdown(escapeHtml(c))}</th>`).join("")}</tr></thead>`;
+    const tbodyHtml = bodyRows.length
+      ? `<tbody>${bodyRows.map(row => `<tr>${row.map(c => `<td>${formatInlineMarkdown(escapeHtml(c))}</td>`).join("")}</tr>`).join("")}</tbody>`
+      : "";
+    return `<div class="md-table-wrap">${`<table class="md-table">${capHtml}${theadHtml}${tbodyHtml}</table>`}</div>`;
+  }
+
   function renderReportMarkdown(markdown, meta) {
     const container = document.getElementById("report-rendered-container");
     if (!markdown) {
@@ -195,20 +253,65 @@ document.addEventListener("DOMContentLoaded", () => {
       return;
     }
 
-    let html = escapeHtml(markdown)
-      .replace(/^# (.*$)/gim, '<h1 class="report-h1">$1</h1>')
-      .replace(/^## (.*$)/gim, '<h2 class="report-h2">$1</h2>')
-      .replace(/^### (.*$)/gim, '<h3 class="report-h3">$1</h3>')
-      .replace(/\*\*(.*?)\*\*/gim, '<strong>$1</strong>')
-      .replace(/\*(.*?)\*/gim, '<em>$1</em>')
-      .replace(/\b((?:src|claim|ev)_[a-zA-Z0-9_-]+)\b/g, (match) => {
-        const kind = match.startsWith("claim_") ? "claim" : match.startsWith("src_") ? "src" : "ev";
-        return `<a href="#ref-${match}" class="citation-tag citation-link citation-${kind}" data-ref-id="${match}" title="Jump to ${match}">${match}</a>`;
-      })
-      .replace(/\n\n/gim, '</p><p>')
-      .replace(/\n/gim, '<br>');
+    const lines = markdown.replace(/\r\n/g, "\n").split("\n");
+    const out = [];
+    let i = 0;
 
-    container.innerHTML = `<div class="markdown-article"><p>${html}</p></div>`;
+    while (i < lines.length) {
+      const rawLine = lines[i];
+      const trimmed = rawLine.trim();
+      if (!trimmed) {
+        i += 1;
+        continue;
+      }
+
+      if (/^#{1,4}\s+/.test(trimmed)) {
+        const level = trimmed.match(/^(#{1,4})/)[1].length;
+        const content = formatInlineMarkdown(escapeHtml(trimmed.replace(/^#{1,4}\s+/, "")));
+        const tag = `h${Math.min(level, 4)}`;
+        out.push(`<${tag} class="report-h${Math.min(level, 3)}">${content}</${tag}>`);
+        i += 1;
+        continue;
+      }
+
+      if (trimmed.startsWith("|") && trimmed.includes("|", 1)) {
+        const tableLines = [];
+        while (i < lines.length && lines[i].trim().startsWith("|")) {
+          tableLines.push(lines[i]);
+          i += 1;
+        }
+        out.push(renderPipeTableHtml(tableLines));
+        continue;
+      }
+
+      if (/^[-*]\s+/.test(trimmed)) {
+        const listItems = [];
+        while (i < lines.length && /^[-*]\s+/.test(lines[i].trim())) {
+          const itemText = lines[i].trim().replace(/^[-*]\s+/, "");
+          listItems.push(`<li>${formatInlineMarkdown(escapeHtml(itemText))}</li>`);
+          i += 1;
+        }
+        out.push(`<ul class="report-list">${listItems.join("")}</ul>`);
+        continue;
+      }
+
+      const paraLines = [];
+      while (
+        i < lines.length &&
+        lines[i].trim() !== "" &&
+        !/^#{1,4}\s+/.test(lines[i].trim()) &&
+        !/^[-*]\s+/.test(lines[i].trim()) &&
+        !(lines[i].trim().startsWith("|") && lines[i].trim().includes("|", 1))
+      ) {
+        paraLines.push(formatInlineMarkdown(escapeHtml(lines[i].trim())));
+        i += 1;
+      }
+      if (paraLines.length) {
+        out.push(`<p>${paraLines.join("<br>")}</p>`);
+      }
+    }
+
+    container.innerHTML = `<div class="markdown-article">${out.join("")}</div>`;
   }
 
   function renderSourcesAndEvidence(sources, evidence) {
@@ -250,13 +353,28 @@ document.addEventListener("DOMContentLoaded", () => {
         unchecked: "Unchecked",
       };
       const gsLabel = gsLabelMap[gs] || gs;
+      const quoteRaw = String(ev.quote || "");
+      const quoteLines = quoteRaw.split("\n");
+      const pipeQuoteLines = quoteLines.filter(l => l.trim().startsWith("|") && l.trim().includes("|", 1));
+      let quoteHtml;
+      if (pipeQuoteLines.length > 0) {
+        const captionPart = quoteLines
+          .filter(l => !l.trim().startsWith("|"))
+          .map(l => l.replace(/^\[TABLE\]\s*/i, "").trim())
+          .filter(Boolean)
+          .join(" ");
+        quoteHtml = `<div class="evidence-quote evidence-quote-table">${renderPipeTableHtml(pipeQuoteLines, captionPart)}</div>`;
+      } else {
+        quoteHtml = `<blockquote class="evidence-quote">"${escapeHtml(quoteRaw)}"</blockquote>`;
+      }
+
       el.innerHTML = `
         <div class="evidence-header">
           <span class="evidence-tag">${escapeHtml(ev.evidence_id)}</span>
           <span class="grounding-badge ground-${escapeHtml(gs)}">${escapeHtml(gsLabel)}</span>
           <a href="#ref-${safeSrcId}" class="evidence-source citation-link" data-ref-id="${safeSrcId}" title="Jump to ${safeSrcId}">${safeSrcId}</a>
         </div>
-        <blockquote class="evidence-quote">"${escapeHtml(ev.quote)}"</blockquote>
+        ${quoteHtml}
         <div class="evidence-meta">Location: ${escapeHtml(ev.location || "Main Text")}</div>
       `;
       eContainer.appendChild(el);
@@ -583,6 +701,7 @@ document.addEventListener("DOMContentLoaded", () => {
     btnStartResearch.querySelector(".btn-text").textContent = "Researching...";
 
     // Reset UI states
+    renderRunWarnings({});
     progressBanner.classList.remove("hidden");
     bannerStageText.textContent = "Launching multi-agent pipeline...";
     bannerDetailText.textContent = `Mode: ${selectedMode.toUpperCase()} | Depth: ${selectedDepth}`;

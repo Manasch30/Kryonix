@@ -9,13 +9,16 @@ class PlannerAgent(BaseAgent):
         system_prompt = (
             "You are the Kryonix Planner Agent. Your responsibility is to decompose an open-ended research "
             "question into 3 to 5 bounded, non-overlapping subquestions. Focus on empirical facts, mechanisms, "
-            "benchmarks, trade-offs, and verifiable data. Return strict valid JSON conforming to the schema:\n"
+            "benchmarks, trade-offs, and verifiable data from scientific literature. Return strict valid JSON conforming to the schema:\n"
             "{\n"
             '  "research_question": "...",\n'
-            '  "subquestions": [{"id": "sq-1", "question": "...", "priority": "high", "search_strategy": ["..."]}],\n'
-            '  "source_preferences": ["primary sources", "scientific reviews"],\n'
+            '  "subquestions": [{"id": "sq-1", "question": "...", "priority": "high", "search_strategy": ["concise 4-8 word keyword query"]}],\n'
+            '  "source_preferences": ["peer-reviewed papers", "open-access full-text studies"],\n'
             '  "max_sources": 10\n'
-            "}"
+            "}\n"
+            "CRITICAL for `search_strategy`: each entry MUST be a short 4-8 word academic keyword query suitable for "
+            "PubMed Central, arXiv, or OpenAlex (e.g. \"creatine monohydrate sleep deprivation cognitive trial\"). "
+            "NEVER include database prefixes like 'PubMed:' or 'Google Scholar:', parentheses, '*' wildcards, Boolean OR/AND chains, or prose instructions."
         )
         user_prompt = f"Decompose this research question (maximum {max_subquestions} subquestions):\n{question}"
         raw_output = await self.call_llm(system_prompt, user_prompt, max_tokens=3500)

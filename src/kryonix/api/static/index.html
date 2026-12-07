@@ -137,7 +137,7 @@
             </div>
             <div class="step-info">
               <div class="step-name">ResearchAgent</div>
-              <div class="step-role">Web retrieval &amp; canonical deduplication</div>
+              <div class="step-role">Paper, PDF &amp; web retrieval + dedup</div>
             </div>
             <div class="step-io">Out: <code>sources.json</code></div>
           </div>
@@ -197,6 +197,7 @@
 
       <!-- Results & Inspection Views -->
       <section class="results-container">
+        <div id="run-warnings-banner" class="run-warnings-banner hidden" role="status" aria-live="polite"></div>
         <!-- Tabs Navigation -->
         <div class="tabs-nav" role="tablist" aria-label="Research output views">
           <button class="tab-btn active" role="tab" data-tab="tab-verification">
@@ -440,12 +441,12 @@
                       <tr>
                         <td><strong>Source Authority</strong></td>
                         <td><code>+4%</code> to <code>+10%</code></td>
-                        <td>Peer-reviewed PMC / arXiv / DOI paper (+10%), Academic/Docs (+7%–8%), Wikipedia / Web (+4%)</td>
+                        <td>Peer-reviewed PMC / arXiv / DOI paper (+10%), Academic/Docs (+7%–8%), Web (+4%)</td>
                       </tr>
                     </tbody>
                   </table>
                   <div class="guide-examples">
-                    <div class="guide-ex-item"><span>44%</span> Insufficient Wikipedia claim (<code>15 + 20 + 5 + 4</code>)</div>
+                    <div class="guide-ex-item"><span>44%</span> Insufficient low-authority web claim (<code>15 + 20 + 5 + 4</code>)</div>
                     <div class="guide-ex-item"><span>75%</span> Mixed claim corroborated by 2 PMC papers (<code>30 + 20 + 15 + 10</code>)</div>
                     <div class="guide-ex-item"><span>90%</span> Supported claim from 1 PMC paper with verbatim quote (<code>55 + 20 + 5 + 10</code>)</div>
                     <div class="guide-ex-item"><span>100%</span> Supported claim corroborated by 2+ PMC papers (<code>55 + 20 + 15 + 10</code>)</div>
@@ -465,7 +466,7 @@
 
                 <article class="guide-card">
                   <h4>3. Research Depth Modes</h4>
-                  <p class="guide-lead">Choose a depth profile based on token budget versus breadth. Full-text papers (up to 40,000 chars) are filtered locally using <strong>Hybrid BM25</strong> so Results &amp; Discussion sections are preserved without sending entire papers to the LLM:</p>
+                  <p class="guide-lead">Choose a depth profile based on token budget versus breadth. Full-text papers and PDFs (up to 100,000 chars, including HTML tables &amp; headings) are filtered locally using <strong>Hybrid BM25</strong> so Results &amp; Evaluation tables are preserved without sending entire papers to the LLM:</p>
                   <table class="guide-table">
                     <thead>
                       <tr>
@@ -481,7 +482,7 @@
                         <td><strong>Economic</strong></td>
                         <td>3</td>
                         <td>2 (up to 6)</td>
-                        <td>Hybrid BM25 (3.5k chars) · Batched into 2 LLM calls</td>
+                        <td>Hybrid BM25 (4.5k chars) · Batched into 2 LLM calls</td>
                         <td>5</td>
                       </tr>
                       <tr>
@@ -513,7 +514,7 @@
                   <h4>4. Bounded 5-Agent Pipeline &amp; Modes</h4>
                   <ul class="guide-list">
                     <li><strong>1. PlannerAgent:</strong> Breaks your question into bounded subquestions and targeted search strategies.</li>
-                    <li><strong>2. ResearchAgent:</strong> Searches via DuckDuckGo with automatic OpenAlex (full-text PMC/arXiv priority) + Wikipedia fallbacks and URL deduplication.</li>
+                    <li><strong>2. ResearchAgent:</strong> Searches peer-reviewed repositories first (OpenAlex, NIH PubMed Central, arXiv, Crossref) plus filtered web search (zero Wikipedia), parses HTML tables &amp; PDFs natively, and surfaces retrieval warnings.</li>
                     <li><strong>3. EvidenceAgent:</strong> Extracts verbatim quotes and atomic candidate claims using Hybrid BM25 over Abstract, Results, and Discussion.</li>
                     <li><strong>4. VerificationAgent:</strong> Judges every claim strictly against extracted evidence (<code>supported</code>, <code>mixed</code>, <code>insufficient</code>, <code>contradicted</code>) and notes limitations.</li>
                     <li><strong>5. ReportAgent:</strong> Synthesizes a cited Markdown report referencing verified claim and source IDs.</li>

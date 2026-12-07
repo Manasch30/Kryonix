@@ -69,12 +69,15 @@ class BaseAgent:
                 return json.loads(raw)
             except Exception:
                 pass
-            # Try cleaning trailing commas
+            # Try cleaning trailing commas and unescaped backslashes (e.g. LaTeX tokens inside quotes)
             cleaned_commas = re.sub(r",\s*([\]}])", r"\1", raw)
-            try:
-                return json.loads(cleaned_commas)
-            except Exception:
-                return None
+            cleaned_escaped = re.sub(r'\\(?!["\\/bfnrtu])', r"\\\\", cleaned_commas)
+            for candidate in (cleaned_commas, cleaned_escaped):
+                try:
+                    return json.loads(candidate)
+                except Exception:
+                    pass
+            return None
 
         # 1. Markdown code blocks (```json ... ```)
         if "```json" in cleaned:

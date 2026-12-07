@@ -92,10 +92,18 @@ def _resolve_claim_evidence(
     claim: Claim,
     evidence: list[Evidence],
     ev_node_ids: dict[int, str],
+    verification: VerificationResult | None = None,
+    ev_id_counts: dict[str, int] | None = None,
 ) -> list[tuple[str, Evidence]]:
-    """Resolve Evidence items belonging to `claim`, handling legacy duplicate ev_001 IDs safely."""
+    """Resolve Evidence items belonging to `claim` or cited by `verification`, guarding colliding legacy IDs."""
     wanted_ev_ids = set(claim.evidence_ids)
+    verif_ev_ids = (
+        (set(verification.evidence_ids) | set(verification.contradicting_evidence_ids))
+        if verification is not None
+        else set()
+    )
     wanted_src_ids = set(claim.source_ids)
+    counts = ev_id_counts or {}
     matches: list[tuple[str, Evidence]] = []
 
     for idx, ev in enumerate(evidence):
@@ -104,6 +112,10 @@ def _resolve_claim_evidence(
             if wanted_src_ids and ev.source_id not in wanted_src_ids and ev.subquestion_id != claim.subquestion_id:
                 continue
             matches.append((ev_node_ids[idx], ev))
+        elif ev.evidence_id in verif_ev_ids:
+            is_unique_id = counts.get(ev.evidence_id, 0) <= 1
+            if is_unique_id or ev.subquestion_id == claim.subquestion_id or ev.source_id in wanted_src_ids:
+                matches.append((ev_node_ids[idx], ev))
         elif claim.claim_id in ev.supports_claims and (
             ev.subquestion_id == claim.subquestion_id or ev.source_id in wanted_src_ids
         ):
@@ -225,15 +237,18 @@ def build_provenance_graph(
         status = v.status if v else claim.verification_status
         verdict_base = _VERDICT_WEIGHTS.get(status, 0.10)
 
-        linked_ev = _resolve_claim_evidence(claim, evidence, ev_node_ids)
+        linked_ev = _resolve_claim_evidence(claim, evidence, ev_node_ids, verification=v, ev_id_counts=ev_id_counts)
         contradicting_ids = set(v.contradicting_evidence_ids) if v else set()
 
         distinct_sources: set[str] = set(s_id for s_id in claim.source_ids if s_id in src_map)
+        supporting_grounded_sources: set[str] = set()
         grounded_vals: list[float] = []
 
         for nid, ev in linked_ev:
             if ev.source_id in src_map:
                 distinct_sources.add(ev.source_id)
+                if ev.evidence_id not in contradicting_ids and ev.grounded_status in ("verbatim", "partial"):
+                    supporting_grounded_sources.add(ev.source_id)
             grounded_vals.append(ev.grounded_score)
             rel = "CONTRADICTS" if ev.evidence_id in contradicting_ids else "SUPPORTS"
             edges.append({
@@ -246,10 +261,11 @@ def build_provenance_graph(
         quote_grounding_pts = round(avg_ground * 0.20, 3)
 
         num_sources = len(distinct_sources)
-        if num_sources >= 2:
+        num_corrob_sources = len(supporting_grounded_sources)
+        if num_corrob_sources >= 2 and status != "contradicted":
             corroboration_pts = 0.15
             corroborated_claims += 1
-        elif num_sources == 1:
+        elif num_corrob_sources == 1:
             corroboration_pts = 0.05
             single_source_claims += 1
         else:
