@@ -9,28 +9,27 @@
 
 ---
 
-Kryonix is a multi-agent research and fact-verification engine that decomposes open-ended questions into bounded research plans, retrieves full-text open-access papers and public sources, extracts verbatim quotes and atomic claims via Hybrid BM25, verifies claims deterministically, builds a **Claim–Evidence Provenance Graph**, and synthesizes cited Markdown reports with an explicit **0%–100% Evidence Support Score**.
+Kryonix is a multi-agent deep research and fact-verification engine that extracts a prompt's **core theme and anchor entities**, runs academic-first 2-tier retrieval over open-access repositories and native PDFs, selects dense quantitative evidence and data tables via **Hybrid BM25**, balances claims across subquestions, verifies them sequentially with fail-closed epistemic defaults, builds a deterministic **Claim–Evidence Provenance Graph**, and synthesizes cited reports (with explicit **`Not evidenced`** gaps and comparison tables) scored from **0%–100%**.
 
 ---
 
 ## ✨ Key Capabilities
 
-- **5-Stage Bounded Agent Pipeline:** `PlannerAgent` → `ResearchAgent` → `EvidenceAgent` → `VerificationAgent` → `ReportAgent`, governed by a thread-safe `BudgetManager` enforcing hard ceilings on LLM calls, searches, fetches, and wall-clock time.
-- **Full-Text Retrieval with Smart Fallbacks:** Combines DuckDuckGo search with automatic **OpenAlex** (prioritizing open-access full-text PMC and arXiv HTML over paywalled DOI walls) and **Wikipedia** APIs.
-- **Hybrid BM25 Paper Extraction (0 LLM Tokens):** Fetches up to 40,000 characters per source, anchors the Title/Abstract, and ranks paragraphs across the full paper with pure-Python BM25 so `Results` and `Discussion` sections are preserved without sending entire papers to the LLM.
-- **Claim–Evidence Provenance Graph (`graph.json`):** Models typed provenance edges (`CONTAINS_QUOTE`, `SUPPORTS`, `CONTRADICTS`, `SHARED_SOURCE`) linking sources, verbatim quotes, and claims, alongside graph-level metrics (`quote_fidelity_rate`, `corroboration_rate`, `single_source_rate`, `avg_support_score`).
-- **Deterministic Evidence Support Score (`0%–100%`):** Computes claim confidence mathematically from the Provenance Graph rather than letting an LLM guess:
-  - **Verifier Verdict (`+5%` to `+55%`):** `supported`, `mixed`, `insufficient`, `contradicted`
-  - **Quote Fidelity (`0%` to `+20%`):** Pure-Python check verifying each quote verbatim/partially against source text
-  - **Corroboration (`0%` to `+15%`):** Single-source vs. $\ge 2$ independent sources
-  - **Source Authority (`+4%` to `+10%`):** Peer-reviewed PMC/arXiv/DOI papers vs. encyclopedic/web sources
-- **Interactive Web Workspace (`http://localhost:8000`):**
-  - Live 5-stage horizontal pipeline diagram & real-time `execution.log` telemetry
-  - **Fact-Verification Matrix** with Support Score breakdowns & **Interactive Claim Lab** (`POST /api/v1/verify`)
-  - **Hyperlinked Synthesized Reports** (click any `[claim_*]` or `[src_*]` pill to jump straight to its card)
-  - **Interactive Provenance Graph** viewer + built-in **Guide & Scoring** documentation page
-- **4 Research Depth Modes:** `economic` (BM25 + batched extraction for minimal tokens), `fast`, `standard`, and `deep`.
-- **Offline Mock Mode (`--mode mock`):** Deterministic zero-token execution for CI and unit/integration testing.
+- **Core-Theme Planning & Pre-Fetch Entity Gate:** `PlannerAgent` identifies `core_theme` and `3–6` `target_entities` before decomposing bounded subquestions (including a dedicated counter-evidence/limitations subquestion). `ResearchAgent` filters and re-ranks search hits against those anchors *before* downloading sources to reject off-topic drift early.
+- **Academic-First 2-Tier Retrieval:** Excludes tertiary sites (`wikipedia.org`, `wikimedia.org`, `britannica.com`, `coursehero.com`, `chegg.com`), queries **OpenAlex** (with optional `OPENALEX_API_KEY` + reconstructed abstracts + PMC/arXiv full-text prioritization), **NIH PubMed Central (`PMC`)**, and **arXiv** (`sortBy=relevance` + keyword overlap gate) concurrently in Tier 1, falling back to **Crossref DOIs + filtered DuckDuckGo** in Tier 2.
+- **100k Full-Paper PDF & Structured `[TABLE]` Extraction:** Fetches up to **100,000 characters** per source across clean HTML, native PDFs (`pypdf.PdfReader`), and automatic `arxiv.org/html/ → /pdf/ → /abs/` cascades—converting HTML data tables into `[TABLE]` pipe blocks while pruning layout noise and keeping clean `##` headings.
+- **Quantitative Hybrid BM25 (0 LLM Tokens):** Anchors the opening Title/Abstract (`1,000` chars) and scores remaining paragraphs/tables with pure-Python BM25 ($k_1=1.5, b=0.75$), applying boost multipliers to `[TABLE]` blocks (**`×1.35`**, `1,800`-char slice cap) and quantitative statistic paragraphs (**`×1.25`**) before restoring document order.
+- **Balanced Claim Routing & Fail-Closed Verification:** Normalizes globally unique `ev_*` / `claim_*` IDs, balances claim selection round-robin across subquestions (`_select_balanced_claims`), verifies in **sequential `<=3`-claim batches**, and strictly defaults unparsed or budget-exhausted claims to `insufficient`.
+- **Claim–Evidence Provenance Graph (`graph.json`) & Deterministic Support Score (`0%–100%`):**
+  Computes $S(c) = \min(1.0,\; W_{\text{verdict}} + 0.20\bar{g} + W_{\text{corr}} + W_{\text{auth}}) \cdot R(q, c)$ in pure Python:
+  - **Verifier Verdict (`+5%` to `+55%`):** `supported` (`55%`), `mixed` (`30%`), `insufficient` (`15%`), `unverified` (`10%`), `contradicted` (`5%`)
+  - **Quote Fidelity (`0%` to `+20%`):** Pure-Python `verbatim` (`1.0`) / `partial` / `ungrounded` verification against fetched source text
+  - **Supporting Corroboration (`0%` to `+15%`):** `+15%` granted *only* when $\ge 2$ distinct **supporting and grounded** sources back a non-contradicted claim (`+5%` single-source)
+  - **Source Authority (`+4%` to `+10%`):** Peer-reviewed papers (`+10%`), academic (`+8%`), documentation (`+7%`), other web (`+4%`)
+  - **Question-Relevance Gate ($R(q, c) \in [0.25, 1.0]$):** Penalizes off-topic retrieval/premise mismatches (`off_topic_rate`)
+- **Grounded Comparison Synthesis & Warning Transparency:** `ReportAgent` generates cited Markdown comparison tables marking missing cells explicitly as **`Not evidenced`**, recovers cleanly from scratchpad leakage (`_build_structured_fallback`), and surfaces retrieval/parsing/verifier warnings end-to-end (`RunContext.warnings` → `execution.log`, `run_metadata.json`, `## Limitations`, and the UI warning banner).
+- **Interactive Web Workspace (`http://localhost:8000`):** Live 5-stage horizontal pipeline diagram, streaming `execution.log`, **Fact-Verification Matrix** & **Interactive Claim Lab** (`POST /api/v1/verify`), hyperlinked `[claim_*]` / `[src_*]` / `[ev_*]` citations, interactive **Provenance Graph** DAG (`tab-graph`), built-in **Guide & Scoring** (`tab-guide`), and optional **`LIVE_ACCESS_KEY`** guard.
+- **4 Research Depth Modes & Offline Mock Mode:** `economic` (batched evidence calls), `fast`, `standard`, and `deep`, plus deterministic zero-token `--mode mock` for CI.
 
 ---
 
@@ -41,6 +40,7 @@ Kryonix/
 ├── README.md                              # Project overview & quickstart
 ├── pyproject.toml                         # Python package metadata and dependencies
 ├── start.sh                               # One-command web server launcher
+├── render.yaml / Procfile / vercel.json   # Optional cloud deployment configs
 ├── .env.example                           # Reference environment configuration
 ├── LICENSE                                # MIT License
 │
@@ -50,22 +50,22 @@ Kryonix/
 │
 ├── src/kryonix/
 │   ├── api/
-│   │   ├── app.py                         # FastAPI server & REST endpoints
+│   │   ├── app.py                         # FastAPI server, access guard & REST endpoints
 │   │   └── static/                        # Web UI (HTML/CSS/JS + Kryonix SVG logos)
-│   ├── config/                            # Pydantic Settings configuration
+│   ├── config/                            # Pydantic Settings (Gemini / AgentRouter / OpenAlex)
 │   ├── domain/
-│   │   ├── models/                        # Normalized domain models (Source, Evidence, Claim, etc.)
-│   │   └── services/provenance.py         # Deterministic quote grounding, support scoring & graph builder
-│   ├── agents/                            # Specialized agents (Planner, Researcher, Evidence, Verifier, Reporter)
-│   ├── orchestration/                     # Central ResearchOrchestrator pipeline & DEPTH_PROFILES
-│   ├── providers/                         # LLM, Search (DDG + OpenAlex + Wikipedia), and Source Fetchers
-│   ├── budgets/                           # Centralized BudgetManager enforcing hard ceilings
+│   │   ├── models/                        # Normalized models (Plan, Source, Evidence, Claim, Run)
+│   │   └── services/provenance.py         # Quote grounding, relevance gate, support score & graph
+│   ├── agents/                            # Planner, Researcher, Evidence, Verifier, Reporter
+│   ├── orchestration/                     # ResearchOrchestrator, balanced claim selection & DEPTH_PROFILES
+│   ├── providers/                         # LLM gateways, 2-tier academic search, HTML/PDF source fetcher
+│   ├── budgets/                           # Thread-safe BudgetManager enforcing hard ceilings
 │   ├── storage/                           # Filesystem persistence for run artifacts & graph.json
 │   └── cli.py                             # CLI entrypoint (`kryonix research ...`)
 │
 ├── tests/
-│   ├── unit/                              # Unit tests (domain models, budgets, mocks, provenance graph)
-│   └── integration/                       # End-to-end integration tests
+│   ├── unit/                              # Unit tests (search, PDF/tables, theme filter, verifier, provenance)
+│   └── integration/                       # End-to-end pipeline integration tests
 │
 └── scripts/
     └── smoke_test.py                      # Standalone verification smoke test
@@ -81,7 +81,7 @@ Kryonix/
 cd /path/to/Kryonix
 python3 -m venv .venv
 source .venv/bin/activate
-pip install -e ".[dev]" ddgs beautifulsoup4
+pip install -e ".[dev]"
 ```
 
 ### 2. Run the Web App
@@ -106,10 +106,10 @@ python scripts/smoke_test.py
 
 ### 4. CLI Research Command
 
-Run a deterministic zero-token run or a live economic run:
+Run a deterministic zero-token run or a live comparison run:
 
 ```bash
-python -m kryonix.cli research "Vector databases vs inverted indexes for RAG" --mode mock --depth economic
+python -m kryonix.cli research "Vector databases vs inverted indexes for RAG" --mode mock --depth standard
 ```
 
 Artifacts for each run (`run_metadata.json`, `plan.json`, `sources.json`, `evidence.json`, `claims.json`, `verification.json`, `graph.json`, `report.md`, `execution.log`) are saved under `runs/<run_id>/`.
@@ -130,14 +130,13 @@ Key environment settings:
 |---|---|---|
 | `KRYONIX_MODE` | `mock` | `mock` (zero-token offline), `live`, or `hybrid` |
 | `KRYONIX_DEPTH` | `standard` | `economic`, `fast`, `standard`, or `deep` |
-| `PLANNER_MODEL` | `deepseek-v4-reasoner` | Reasoning model for planning and report synthesis |
-| `RESEARCHER_MODEL` | `deepseek-v4-flash` | Model for extraction |
-| `VERIFIER_MODEL` | `deepseek-v4-verifier` | Independent model for claim verification |
-| `MAX_LLM_CALLS` | `15` | Hard limit on LLM invocations per run |
-| `MAX_SEARCH_CALLS` | `12` | Hard limit on search queries per run |
-| `MAX_SOURCE_FETCHES` | `20` | Hard limit on source downloads per run |
-| `MAX_VERIFICATION_CALLS` | `5` | Hard limit on verification calls |
-| `MAX_RUN_SECONDS` | `120` | Wall-clock execution timeout |
+| `LLM_PROVIDER` | `gemini` | `gemini` or `agentrouter` (OpenAI-compatible gateway) |
+| `GEMINI_API_KEY` | — | API key when `LLM_PROVIDER=gemini` |
+| `PLANNER_MODEL` / `RESEARCHER_MODEL` / `VERIFIER_MODEL` | `gemini-3.5-flash-lite` | Non-reasoning flash-lite recommended (or `deepseek-v4.1-flash` via AgentRouter) |
+| `OPENALEX_API_KEY` | — | Optional free OpenAlex key to avoid shared-IP `HTTP 429` limits |
+| `MAX_LLM_CALLS` / `MAX_SEARCH_CALLS` / `MAX_SOURCE_FETCHES` | `15` / `12` / `20` | Hard run ceilings per execution |
+| `MAX_VERIFICATION_CALLS` / `MAX_RUN_SECONDS` | `5` / `120` | Verification call limit and wall-clock timeout |
+| `LIVE_ACCESS_KEY` | — | Optional passcode protecting `live` mode on public deployments |
 
 ---
 
