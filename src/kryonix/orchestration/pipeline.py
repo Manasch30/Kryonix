@@ -59,6 +59,28 @@ DEPTH_PROFILES: dict[str, dict[str, int | bool]] = {
 }
 
 
+_IMPORTANCE_RANK: dict[str, int] = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2, "LOW": 3}
+
+
+def _select_balanced_claims(claims: list, max_claims: int) -> list:
+    """Round-robin select highest-importance claims across subquestions up to `max_claims`."""
+    if len(claims) <= max_claims:
+        return claims
+    buckets: dict[str, list] = {}
+    for c in claims:
+        buckets.setdefault(c.subquestion_id, []).append(c)
+    for sq_claims in buckets.values():
+        sq_claims.sort(key=lambda c: _IMPORTANCE_RANK.get(str(c.importance).upper(), 2))
+
+    selected: list = []
+    sq_keys = list(buckets.keys())
+    while len(selected) < max_claims and any(buckets.values()):
+        for sq_id in sq_keys:
+            if buckets[sq_id] and len(selected) < max_claims:
+                selected.append(buckets[sq_id].pop(0))
+    return selected
+
+
 class ResearchOrchestrator:
     """Core multi-agent pipeline orchestrator (Sections 7 & 39)."""
 
@@ -222,6 +244,12 @@ class ResearchOrchestrator:
                 on_step("planning", "started")
             plan = await planner.plan(question, max_subquestions=max_subq)
             ctx.plan = plan
+            if plan.core_theme or plan.target_entities:
+                logger.log_event(
+                    "Planner",
+                    f"Core theme: {plan.core_theme or 'N/A'}",
+                    details=[f"Target entities: {plan.target_entities}"] if plan.target_entities else None,
+                )
             logger.log_subquestions(plan.subquestions)
             if on_step:
                 on_step("planning", "completed")
@@ -232,7 +260,13 @@ class ResearchOrchestrator:
                 on_step("researching", "started")
             existing_urls: set[str] = set()
             for subq in plan.subquestions:
-                sub_sources = await researcher.research_subquestion(subq, existing_urls, limit=sources_per_subq)
+                sub_sources = await researcher.research_subquestion(
+                    subq,
+                    existing_urls,
+                    limit=sources_per_subq,
+                    target_entities=plan.target_entities,
+                    core_theme=plan.core_theme,
+                )
                 ctx.sources.extend(sub_sources)
                 for w in getattr(researcher, "last_warnings", []) or []:
                     if w not in ctx.warnings:
@@ -305,26 +339,29 @@ class ResearchOrchestrator:
                 ev_id_remap[(ev.subquestion_id, ev.evidence_id)] = new_ev_id
                 ev.evidence_id = new_ev_id
 
-            # Deduplicate and normalize claims before verification
-            unique_claims = []
+            # Deduplicate, balance across subquestions by importance, then assign global claim IDs
+            raw_unique = []
             seen_statements = set()
-            claim_id_remap: dict[tuple[str, str], str] = {}
             for c in ctx.claims:
                 c.evidence_ids = [ev_id_remap.get((c.subquestion_id, eid), eid) for eid in c.evidence_ids]
                 stmt_key = c.statement.strip().lower()
                 if stmt_key and stmt_key not in seen_statements:
                     seen_statements.add(stmt_key)
-                    new_cl_id = f"claim_{len(unique_claims) + 1:03d}"
-                    claim_id_remap[(c.subquestion_id, c.claim_id)] = new_cl_id
-                    c.claim_id = new_cl_id
-                    unique_claims.append(c)
+                    raw_unique.append(c)
+
+            selected_claims = _select_balanced_claims(raw_unique, max_claims)
+            claim_id_remap: dict[tuple[str, str], str] = {}
+            for idx, c in enumerate(selected_claims, start=1):
+                new_cl_id = f"claim_{idx:03d}"
+                claim_id_remap[(c.subquestion_id, c.claim_id)] = new_cl_id
+                c.claim_id = new_cl_id
             for ev in ctx.evidence:
                 ev.supports_claims = [
                     claim_id_remap[(ev.subquestion_id, cid)]
                     for cid in ev.supports_claims
                     if (ev.subquestion_id, cid) in claim_id_remap
                 ]
-            ctx.claims = unique_claims[:max_claims]
+            ctx.claims = selected_claims
 
             # 4. Verification
             ctx.status = "verifying"

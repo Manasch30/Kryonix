@@ -73,11 +73,13 @@ class ReportAgent(BaseAgent):
             for eid in ev_ids:
                 ev = ev_map.get(eid)
                 if ev:
-                    quote_lines.append(f'    * {eid} [{ev.source_id}] ({ev.location}): "{ev.quote[:350]}"')
+                    cap = 900 if ("[TABLE]" in ev.quote or "|" in ev.quote) else 400
+                    quote_lines.append(f'    * {eid} [{ev.source_id}] ({ev.location}): "{ev.quote[:cap]}"')
             for eid in contra_ids:
                 ev = ev_map.get(eid)
                 if ev:
-                    quote_lines.append(f'    * CONTRA {eid} [{ev.source_id}] ({ev.location}): "{ev.quote[:350]}"')
+                    cap = 900 if ("[TABLE]" in ev.quote or "|" in ev.quote) else 400
+                    quote_lines.append(f'    * CONTRA {eid} [{ev.source_id}] ({ev.location}): "{ev.quote[:cap]}"')
 
             score_str = f"{round((v.support_score or 0.0) * 100)}%" if v else "N/A"
             reason_str = v.reason if v else "Not evaluated."
@@ -105,6 +107,7 @@ class ReportAgent(BaseAgent):
             "- STRICT GROUNDING: Rely ONLY on the provided claims, verbatim evidence quotes, verifier rationales, and limitations below. NEVER invent unstated numbers, sample sizes, or study claims.\n"
             "- Every factual statement must cite bracketed IDs such as [src_..., claim_...].\n"
             "- Reflect `insufficient`, `mixed`, or `contradicted` uncertainty explicitly rather than smoothing over gaps.\n"
+            "- When comparing 2+ systems, algorithms, or architectures, include a compact cited Markdown Comparison Table (`| System / Variant | Key Metrics & Properties | Scope / Dataset | Status |`) under `## Findings` populated ONLY from verified dossiers—label exact variants and write `Not evidenced` in any missing cell rather than guessing.\n"
             "- Explicitly report any Pipeline Warnings / Retrieval or Parsing Failures in `## Scope & Method` and `## Limitations`.\n"
             "- Keep each Finding concise (2–4 sentences or crisp bullets) so all 8 sections complete cleanly without truncation.\n"
             "- Never leave sections empty."

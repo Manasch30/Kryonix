@@ -17,6 +17,11 @@ class ResearchPlan(BaseModel):
     """Structured research plan decomposed by Planner Agent (Section 5.1)."""
 
     research_question: str
+    core_theme: str = Field(default="", description="Core subject/domain theme extracted by Planner")
+    target_entities: list[str] = Field(
+        default_factory=list,
+        description="Core anchor concepts/entities required to keep retrieval on-topic",
+    )
     subquestions: list[SubQuestion] = Field(..., min_length=1, max_length=6)
     source_preferences: list[str] = Field(
         default_factory=lambda: ["primary sources", "official documentation", "peer-reviewed research"]

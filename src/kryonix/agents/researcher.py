@@ -1,10 +1,39 @@
 import hashlib
+import re
 from typing import Any
 from kryonix.agents.base import BaseAgent
 from kryonix.domain.models.plan import SubQuestion
 from kryonix.domain.models.source import Source, SourceType
 from kryonix.providers.base import SearchProvider, SourceFetchProvider
 from kryonix.providers.search.duckduckgo import canonical_source_key, is_blocked_source_url
+
+_GENERIC_THEME_TOKENS = frozenset({
+    "and", "for", "the", "with", "under", "between", "versus", "system", "systems",
+    "performance", "architecture", "benchmark", "benchmarks", "empirical", "small", "large",
+})
+
+
+def _count_theme_matches(text: str, target_entities: list[str]) -> int:
+    """Count how many planner target entities match inside candidate title/snippet."""
+    if not text or not target_entities:
+        return 0
+    haystack = text.lower()
+    hits = 0
+    for ent in target_entities:
+        ent_clean = ent.strip().lower()
+        if not ent_clean:
+            continue
+        if len(ent_clean) <= 5 and re.fullmatch(r"[a-z0-9-]+", ent_clean):
+            if re.search(rf"\b{re.escape(ent_clean)}\b", haystack):
+                hits += 1
+        elif ent_clean in haystack or (len(ent_clean) > 5 and ent_clean.endswith("s") and ent_clean[:-1] in haystack):
+            hits += 1
+        else:
+            # Allow multi-word entities like "modular monolith" to match specific component terms
+            parts = [p for p in re.findall(r"[a-z0-9]{4,}", ent_clean) if p not in _GENERIC_THEME_TOKENS]
+            if parts and any(re.search(rf"\b{re.escape(p)}\b", haystack) for p in parts):
+                hits += 1
+    return hits
 
 
 class ResearchAgent(BaseAgent):
@@ -34,20 +63,38 @@ class ResearchAgent(BaseAgent):
         subquestion: SubQuestion,
         existing_urls: set[str],
         limit: int = 2,
+        *,
+        target_entities: list[str] | None = None,
+        core_theme: str = "",
     ) -> list[Source]:
-        """Query search engine, deduplicate, fetch content, and normalize sources."""
+        """Query search engine, filter by core theme anchors, deduplicate, and fetch content."""
         sources: list[Source] = []
         self.last_warnings = []
         queries = subquestion.search_strategy or [subquestion.question]
+        anchors = [e.strip() for e in (target_entities or []) if e and e.strip()]
 
         for query in queries[:2]:
             if not await self.budget.can_execute("search"):
                 self._warn(f"Search budget exhausted before finishing {subquestion.id}.")
                 break
             await self.budget.reserve("search")
-            search_results = await self.search_provider.search(query, limit=limit)
+            search_results = await self.search_provider.search(query, limit=max(limit * 2, limit))
             for err in getattr(self.search_provider, "last_errors", []) or []:
                 self._warn(f"[{subquestion.id}] {err}")
+
+            if anchors and search_results:
+                scored_results = []
+                for res in search_results:
+                    hits = _count_theme_matches(f"{res.title} {res.snippet}", anchors)
+                    if hits == 0:
+                        self._warn(
+                            f"[{subquestion.id}] Rejected off-topic search hit '{res.title[:65]}' "
+                            f"(0 matches with core theme anchors: {anchors[:4]})."
+                        )
+                        continue
+                    scored_results.append((hits, res.score, res))
+                scored_results.sort(key=lambda item: (item[0], item[1]), reverse=True)
+                search_results = [item[2] for item in scored_results]
 
             for res in search_results:
                 dedup_key = canonical_source_key(res.url)
